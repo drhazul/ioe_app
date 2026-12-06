@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1415,6 +1416,7 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
   }
 
   Future<void> _configurarRifa() async {
+    if (!await _save(cerrar: false) || !mounted) return;
     final api = ref.read(promocionesApiProvider);
     Map<String, dynamic>? config;
     try {
@@ -1441,7 +1443,9 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo guardar rifa: $error')),
+        SnackBar(
+          content: Text('No se pudo guardar rifa: ${_mensajeError(error)}'),
+        ),
       );
     }
   }
@@ -1680,20 +1684,31 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
     return null;
   }
 
-  Future<void> _save() async {
+  String _mensajeError(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map && data['message'] != null) {
+        final message = data['message'];
+        return message is List ? message.join(', ') : message.toString();
+      }
+    }
+    return error.toString();
+  }
+
+  Future<bool> _save({bool cerrar = true}) async {
     final validationMessage = _validateConfig();
     setState(() {
       _showValidationErrors = true;
       _configValidationMessage = validationMessage;
     });
-    if (validationMessage != null) return;
+    if (validationMessage != null) return false;
 
     final prc = _double(_prcCtrl.text);
     final imp = _double(_impCtrl.text);
     final precioGratis = _double(_precioGratisCtrl.text) ?? 0.01;
-    if (_tBeneficio == 'PORCENTAJE' && prc == null) return;
-    if (_tBeneficio == 'IMP_FIJO' && imp == null) return;
-    if (_tBeneficio == 'ART_GRATIS' && precioGratis <= 0) return;
+    if (_tBeneficio == 'PORCENTAJE' && prc == null) return false;
+    if (_tBeneficio == 'IMP_FIJO' && imp == null) return false;
+    if (_tBeneficio == 'ART_GRATIS' && precioGratis <= 0) return false;
 
     setState(() => _saving = true);
     try {
@@ -1719,17 +1734,20 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
         'UPC_LIST': _upcSel,
       });
       ref.invalidate(promoConfigProvider(widget.item.idProm));
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Configuración guardada')));
-      Navigator.of(context).pop();
+      if (cerrar) Navigator.of(context).pop();
+      return true;
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _configValidationMessage = 'Error al guardar: $e');
+      if (!mounted) return false;
+      final message = _mensajeError(e);
+      setState(() => _configValidationMessage = 'Error al guardar: $message');
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      ).showSnackBar(SnackBar(content: Text('Error: $message')));
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1960,9 +1978,7 @@ class _RifaImportesDialogState extends State<_RifaImportesDialog> {
               SwitchListTile(
                 title: const Text('Habilitar emisión de rifa'),
                 subtitle: !_puedeHabilitar
-                    ? const Text(
-                        'Requiere flujos de rifa habilitados.',
-                      )
+                    ? const Text('Requiere flujos de rifa habilitados.')
                     : null,
                 value: _habilitada,
                 onChanged: (_puedeHabilitar || _habilitada)
