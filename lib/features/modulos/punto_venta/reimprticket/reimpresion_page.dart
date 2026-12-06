@@ -21,6 +21,7 @@ import '../cotizaciones/cotizaciones_models.dart';
 import '../cotizaciones/pago/pago_cotizacion_models.dart';
 import '../devoluciones/devoluciones_models.dart';
 import 'reimpresion_models.dart';
+import '../promociones/rifa_cupon.dart';
 import 'reimpresion_providers.dart';
 
 enum _ReimpresionTicketModule {
@@ -748,6 +749,48 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
     setState(() => _printingTicket = true);
     try {
       await _printPreviewForRow(row, widthMm: widthMm);
+      final sesion = ref.read(reimpresionAuthSessionProvider);
+      if (sesion != null) {
+        try {
+          final cupones = await ref
+              .read(reimpresionApiProvider)
+              .fetchCuponesRifa(row.idfol, sesion.authorizationToken);
+          if (cupones.isNotEmpty && mounted) {
+            final aceptar = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Cupón de rifa'),
+                content: const Text(
+                  '¿Deseas reimprimir los folios activos de rifa asociados?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('No'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Reimprimir'),
+                  ),
+                ],
+              ),
+            );
+            if (aceptar == true) {
+              await imprimirCuponesRifa(cupones, anchoMm: widthMm);
+            }
+          }
+        } catch (_) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Ticket procesado; no se pudo consultar o imprimir cupón.',
+                ),
+              ),
+            );
+          }
+        }
+      }
     } catch (error) {
       if (!mounted) return;
       final detail = apiErrorMessage(

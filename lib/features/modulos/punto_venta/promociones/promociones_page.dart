@@ -551,18 +551,21 @@ class _PromocionDialogState extends State<_PromocionDialog> {
   bool _showValidationErrors = false;
 
   late final TextEditingController _descCtrl;
+  late final TextEditingController _detalleCtrl;
   late final TextEditingController _prioCtrl;
   late final TextEditingController _fIniCtrl;
   late final TextEditingController _fTerCtrl;
   bool _activo = true;
   bool _acumulable = false;
   bool _combinable = false;
+  bool _esRifa = false;
 
   @override
   void initState() {
     super.initState();
     final item = widget.item;
     _descCtrl = TextEditingController(text: item?.descPromo ?? '');
+    _detalleCtrl = TextEditingController(text: item?.detallePromo ?? '');
     _prioCtrl = TextEditingController(
       text: (item?.prioridad ?? 100).toString(),
     );
@@ -571,11 +574,13 @@ class _PromocionDialogState extends State<_PromocionDialog> {
     _activo = item == null ? true : item.isActive;
     _acumulable = (item?.acumulable ?? 0) == 1;
     _combinable = (item?.combinable ?? 0) == 1;
+    _esRifa = item?.tProm?.trim().toUpperCase() == 'RIFA';
   }
 
   @override
   void dispose() {
     _descCtrl.dispose();
+    _detalleCtrl.dispose();
     _prioCtrl.dispose();
     _fIniCtrl.dispose();
     _fTerCtrl.dispose();
@@ -596,6 +601,12 @@ class _PromocionDialogState extends State<_PromocionDialog> {
                 : AutovalidateMode.disabled,
             child: Column(
               children: [
+                if (widget.item == null)
+                  SwitchListTile(
+                    title: const Text('Promoción de rifa'),
+                    value: _esRifa,
+                    onChanged: (value) => setState(() => _esRifa = value),
+                  ),
                 TextFormField(
                   controller: _descCtrl,
                   decoration: const InputDecoration(labelText: 'Descripción *'),
@@ -605,6 +616,17 @@ class _PromocionDialogState extends State<_PromocionDialog> {
                     }
                     return null;
                   },
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _detalleCtrl,
+                  minLines: 3,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: 'Detalle de la promoción',
+                    helperText: 'Texto que aparecerá en el cupón de rifa',
+                    alignLabelWithHint: true,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -720,6 +742,8 @@ class _PromocionDialogState extends State<_PromocionDialog> {
 
     Navigator.of(context).pop({
       'DESC_PROMO': desc,
+      if (widget.item == null && _esRifa) 'T_PROM': 'RIFA',
+      'DETALLE_PROMO': _detalleCtrl.text.trim(),
       'PRIORIDAD': _int(_prioCtrl.text) ?? 100,
       'FCN_INI': _date(_fIniCtrl.text),
       'FCN_TER': _date(_fTerCtrl.text),
@@ -821,6 +845,14 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
               : row.descripcion.trim(),
         );
       }
+      if (widget.item.tProm?.trim().toUpperCase() == 'RIFA') {
+        uniqueTBenef.clear();
+        uniqueTBenef['RIFA'] = const CatalogOptionModel(
+          clave: 'RIFA',
+          descripcion: 'Criterios de participación',
+        );
+        _tBeneficio = 'RIFA';
+      }
       _tBenef = uniqueTBenef.values.toList()
         ..sort((a, b) => a.clave.compareTo(b.clave));
       _depas = depas;
@@ -846,6 +878,9 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
         if (precioGratis != null) {
           _precioGratisCtrl.text = precioGratis.toStringAsFixed(2);
         }
+      }
+      if (widget.item.tProm?.trim().toUpperCase() == 'RIFA') {
+        _tBeneficio = 'RIFA';
       }
       await _reloadHierarchyCatalogs();
       await _loadClientes();
@@ -944,6 +979,14 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.item.tProm?.trim().toUpperCase() == 'RIFA') ...[
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _configurarRifa,
+                  icon: const Icon(Icons.confirmation_number_outlined),
+                  label: const Text('Importes de rifa'),
+                ),
+                const SizedBox(height: 12),
+              ],
               const Text(
                 'Beneficio',
                 style: TextStyle(fontWeight: FontWeight.w700),
@@ -1371,6 +1414,38 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
     );
   }
 
+  Future<void> _configurarRifa() async {
+    final api = ref.read(promocionesApiProvider);
+    Map<String, dynamic>? config;
+    try {
+      config = await api.fetchRifaConfig(widget.item.idProm);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo consultar rifa: $error')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final values = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _RifaImportesDialog(config: config),
+    );
+    if (values == null || !mounted) return;
+    try {
+      await api.saveRifaConfig(widget.item.idProm, values);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Importes de rifa guardados')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo guardar rifa: $error')),
+      );
+    }
+  }
+
   Future<void> _addTipoBeneficio() async {
     final result = await showDialog<Map<String, String>>(
       context: context,
@@ -1742,8 +1817,8 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
                         OutlinedButton.icon(
                           onPressed: () async {
                             setInner(() {
-                            searchCtrl.clear();
-                            appliedSearch = '';
+                              searchCtrl.clear();
+                              appliedSearch = '';
                             });
                             await reload();
                           },
@@ -1801,6 +1876,178 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
       },
     );
   }
+}
+
+class _RifaImportesDialog extends StatefulWidget {
+  const _RifaImportesDialog({required this.config});
+  final Map<String, dynamic>? config;
+
+  @override
+  State<_RifaImportesDialog> createState() => _RifaImportesDialogState();
+}
+
+class _RifaImportesDialogState extends State<_RifaImportesDialog> {
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _minimo;
+  late final TextEditingController _porFolio;
+  late bool _todasFormas;
+  late bool _habilitada;
+  late final bool _habilitadaInicial;
+  late final bool _puedeHabilitar;
+  late final List<Map<String, dynamic>> _formas;
+  final Set<int> _seleccionadas = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _minimo = TextEditingController(
+      text: '${widget.config?['MONTO_MINIMO'] ?? '0'}',
+    );
+    _porFolio = TextEditingController(
+      text: '${widget.config?['IMPORTE_POR_FOLIO'] ?? ''}',
+    );
+    final todas = widget.config?['TODAS_FORMAS'];
+    _todasFormas = todas == null || todas == true || todas == 1;
+    final habilitada = widget.config?['HABILITADA'];
+    _habilitadaInicial = habilitada == true || habilitada == 1;
+    _habilitada = _habilitadaInicial;
+    _puedeHabilitar = widget.config?['PUEDE_HABILITAR'] == true;
+    final formas = widget.config?['FORMAS_DISPONIBLES'];
+    _formas = formas is List
+        ? formas
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+        : [];
+    for (final forma in _formas) {
+      if (forma['SELECCIONADA'] == 1 || forma['SELECCIONADA'] == true) {
+        final id = int.tryParse('${forma['IDFORM']}');
+        if (id != null) _seleccionadas.add(id);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _minimo.dispose();
+    _porFolio.dispose();
+    super.dispose();
+  }
+
+  String? _validar(String? value, {required bool positivo}) {
+    final text = (value ?? '').trim();
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(text)) {
+      return 'Captura importe válido con hasta dos decimales';
+    }
+    final amount = double.tryParse(text);
+    if (amount == null || !amount.isFinite || (positivo && amount <= 0)) {
+      return positivo ? 'Debe ser mayor que cero' : 'Importe inválido';
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Importes de rifa'),
+    content: SizedBox(
+      width: 440,
+      child: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                title: const Text('Habilitar emisión de rifa'),
+                subtitle: !_puedeHabilitar
+                    ? const Text(
+                        'Requiere flujos de rifa habilitados.',
+                      )
+                    : null,
+                value: _habilitada,
+                onChanged: (_puedeHabilitar || _habilitada)
+                    ? (value) => setState(() => _habilitada = value)
+                    : null,
+              ),
+              TextFormField(
+                controller: _minimo,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Monto mínimo para participar',
+                  prefixText: '\$ ',
+                ),
+                validator: (value) => _validar(value, positivo: false),
+              ),
+              TextFormField(
+                controller: _porFolio,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Importe por folio',
+                  prefixText: '\$ ',
+                ),
+                validator: (value) => _validar(value, positivo: true),
+              ),
+              SwitchListTile(
+                title: const Text('Participan todas las formas de pago'),
+                value: _todasFormas,
+                onChanged: (value) => setState(() => _todasFormas = value),
+              ),
+              if (!_todasFormas)
+                for (final forma in _formas)
+                  CheckboxListTile(
+                    title: Text('${forma['FORM'] ?? ''}'),
+                    value: _seleccionadas.contains(
+                      int.tryParse('${forma['IDFORM']}'),
+                    ),
+                    onChanged: (value) {
+                      final id = int.tryParse('${forma['IDFORM']}');
+                      if (id == null) return;
+                      setState(
+                        () => value == true
+                            ? _seleccionadas.add(id)
+                            : _seleccionadas.remove(id),
+                      );
+                    },
+                  ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) {
+            if (!_todasFormas && _seleccionadas.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Selecciona al menos una forma de pago.'),
+                ),
+              );
+              return;
+            }
+            Navigator.pop(context, {
+              'MONTO_MINIMO': double.parse(_minimo.text.trim()),
+              'IMPORTE_POR_FOLIO': double.parse(_porFolio.text.trim()),
+              'TODAS_FORMAS': _todasFormas,
+              if (_habilitada != _habilitadaInicial) 'HABILITADA': _habilitada,
+              'FORMAS': _todasFormas ? <int>[] : _seleccionadas.toList()
+                ..sort(),
+            });
+          }
+        },
+        child: const Text('Guardar'),
+      ),
+    ],
+  );
 }
 
 class _MultiSelectButton<T> extends StatelessWidget {

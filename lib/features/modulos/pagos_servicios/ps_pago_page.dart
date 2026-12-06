@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/features/modulos/punto_venta/promociones/rifa_cupon.dart';
 import 'package:ioe_app/core/time/business_datetime.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
@@ -459,13 +460,34 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
       ref.invalidate(psFoliosProvider);
 
       if (!mounted) return;
+      final advertenciasRifa = response['advertencias'];
+      final requiereRevision = advertenciasRifa is List &&
+          advertenciasRifa.contains('RIFA_HISTORIAL_EN_REVISION');
+      final rifaNoEvaluada = advertenciasRifa is List &&
+          advertenciasRifa.contains('RIFA_CONTROL_CREDITO_INACTIVO');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Pago finalizado ($resolvedIdFol). Estado PAGADO aplicado. Puede imprimir ticket.',
+            'Pago finalizado ($resolvedIdFol). Estado PAGADO aplicado. Puede imprimir ticket.${requiereRevision ? ' Rifa pendiente de revisión por historial de abonos.' : ''}${rifaNoEvaluada ? ' Rifa no evaluada; informe al supervisor.' : ''}',
           ),
         ),
       );
+      final datosCupones = response['cuponesRifa'];
+      if (datosCupones is List && datosCupones.isNotEmpty) {
+        try {
+          final cupones = datosCupones.map((item) =>
+            RifaCupon.fromJson(Map<String, dynamic>.from(item as Map))).toList();
+          final impreso = await imprimirCuponesRifa(cupones);
+          if (!impreso && mounted) {
+            _showError('Pago finalizado. Impresión de cupón cancelada; no repita el cobro.');
+          }
+        } catch (_) {
+          if (mounted) {
+            _showError('Pago finalizado. No se pudo imprimir cupón; no repita el cobro.');
+          }
+        }
+      }
+      if (!mounted) return;
       if (resolvedIdFol != currentIdFol) {
         context.go('/ps/${Uri.encodeComponent(resolvedIdFol)}/pago');
       }

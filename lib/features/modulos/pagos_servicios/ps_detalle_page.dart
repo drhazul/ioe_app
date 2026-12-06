@@ -1,4 +1,4 @@
-import 'package:ioe_app/core/env.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -379,7 +379,7 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
       return;
     }
 
-    final credito = Env.developmentBusinessEnabled && (line.upc ?? '').trim().toUpperCase() == 'CR';
+    var credito = (line.upc ?? '').trim().toUpperCase() == 'CR';
     String? creditHint;
     String? suggested;
     if (credito) {
@@ -410,15 +410,16 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
           suggested = item['saldo'].toString();
         }
       } catch (e) {
-        if (mounted) {
-          _showError(
-            apiErrorMessage(
-              e,
-              fallback: 'No se pudo consultar regla de crédito',
-            ),
-          );
+        final data = e is DioException ? e.response?.data : null;
+        if (e is DioException && e.response?.statusCode == 503 &&
+            data is Map && data['code'] == 'CREDITOS_CONTROL_DESHABILITADO') {
+          credito = false;
+        } else {
+          if (mounted) {
+            _showError(apiErrorMessage(e, fallback: 'No se pudo consultar regla de crédito'));
+          }
+          return;
         }
-        return;
       }
     }
     if (!mounted) return;

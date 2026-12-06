@@ -4,12 +4,24 @@ import '../../pagos_servicios/ps_models.dart';
 import '../cotizaciones/cotizaciones_models.dart';
 import '../cotizaciones/pago/pago_cotizacion_models.dart';
 import '../devoluciones/devoluciones_models.dart';
+import '../promociones/rifa_cupon.dart';
 import 'reimpresion_models.dart';
 
 class ReimpresionApi {
   ReimpresionApi(this.dio);
 
   final Dio dio;
+
+  Future<List<RifaCupon>> fetchCuponesRifa(String idfol, String token) async {
+    final res = await dio.get(
+      '/pv/cotizaciones/${Uri.encodeComponent(idfol.trim())}/rifa/reimpresion',
+      options: Options(headers: {'x-cajon-estado-token': token}),
+    );
+    final data = _toMap(res.data);
+    return ((data['cuponesRifa'] as List?) ?? const [])
+        .map((e) => RifaCupon.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
 
   Future<ReimpresionAuthorizationSession> autorizarSupervisor({
     required String passwordSupervisor,
@@ -53,9 +65,8 @@ class ReimpresionApi {
       final rowsRaw = (map['data'] as List?) ?? const [];
       final rows = rowsRaw
           .map(
-            (e) => PvCtrFolAsvrModel.fromJson(
-              Map<String, dynamic>.from(e as Map),
-            ),
+            (e) =>
+                PvCtrFolAsvrModel.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList(growable: false);
       return ReimpresionPageResult(
@@ -70,9 +81,8 @@ class ReimpresionApi {
     final rowsRaw = raw is List ? raw : const [];
     final rows = rowsRaw
         .map(
-          (e) => PvCtrFolAsvrModel.fromJson(
-            Map<String, dynamic>.from(e as Map),
-          ),
+          (e) =>
+              PvCtrFolAsvrModel.fromJson(Map<String, dynamic>.from(e as Map)),
         )
         .toList(growable: false);
     return ReimpresionPageResult(

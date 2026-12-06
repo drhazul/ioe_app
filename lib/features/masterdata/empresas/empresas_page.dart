@@ -1,4 +1,3 @@
-import 'package:ioe_app/core/env.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -81,7 +80,7 @@ class _EmpresasList extends StatelessWidget {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isAdmin && Env.developmentBusinessEnabled)
+                if (isAdmin)
                   IconButton(
                     icon: const Icon(Icons.settings_outlined),
                     tooltip: 'Configuración de empresa',

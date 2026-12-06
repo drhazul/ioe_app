@@ -107,10 +107,7 @@ class PromocionesApi {
         .toList();
   }
 
-  Future<void> createBeneficio(
-    int idProm,
-    Map<String, dynamic> payload,
-  ) async {
+  Future<void> createBeneficio(int idProm, Map<String, dynamic> payload) async {
     await dio.post(
       '/promociones/$idProm/beneficios',
       data: _cleanPayload(payload),
@@ -136,7 +133,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogTextOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogTextOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor.isNotEmpty)
         .toList();
   }
@@ -165,7 +166,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.clave.isNotEmpty)
         .toList();
   }
@@ -182,7 +187,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.clave.isNotEmpty)
         .toList();
   }
@@ -195,7 +204,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogNumOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogNumOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor > 0)
         .toList();
   }
@@ -208,7 +221,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogNumOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogNumOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor > 0)
         .toList();
   }
@@ -221,7 +238,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogNumOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogNumOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor > 0)
         .toList();
   }
@@ -234,7 +255,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogNumOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogNumOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor > 0)
         .toList();
   }
@@ -247,7 +272,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogNumOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogNumOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor > 0)
         .toList();
   }
@@ -260,7 +289,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => CatalogTextOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => CatalogTextOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.valor.isNotEmpty)
         .toList();
   }
@@ -291,7 +324,11 @@ class PromocionesApi {
     final data = res.data;
     if (data is! List) return const [];
     return data
-        .map((row) => PromoArticuloOptionModel.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => PromoArticuloOptionModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
         .where((x) => x.art.isNotEmpty || x.upc.isNotEmpty)
         .toList();
   }
@@ -300,7 +337,25 @@ class PromocionesApi {
     final res = await dio.get('/promociones/$idProm/configuracion');
     if (res.data == null) return null;
     if (res.data is! Map) return null;
-    return PromoConfigModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+    return PromoConfigModel.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>?> fetchRifaConfig(int idProm) async {
+    final res = await dio.get('/promociones/$idProm/rifa/configuracion');
+    if (res.data == null) return null;
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Future<void> saveRifaConfig(
+    int idProm,
+    Map<String, dynamic> configuracion,
+  ) async {
+    await dio.put(
+      '/promociones/$idProm/rifa/configuracion',
+      data: configuracion,
+    );
   }
 
   Future<PromoConfigModel?> saveConfig(
@@ -312,7 +367,9 @@ class PromocionesApi {
       data: _cleanPayload(payload),
     );
     if (res.data == null || res.data is! Map) return null;
-    return PromoConfigModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+    return PromoConfigModel.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
   }
 
   Future<PromocionModel> reorderPrioridad(int idProm, int prioridad) async {

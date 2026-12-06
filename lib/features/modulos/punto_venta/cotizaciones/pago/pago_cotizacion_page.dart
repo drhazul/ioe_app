@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
+import '../../promociones/rifa_cupon.dart';
 import 'package:ioe_app/core/time/business_datetime.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
@@ -440,6 +441,24 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
           ),
         ),
       );
+      if (result.cuponesRifa.isNotEmpty) {
+        try {
+          final impreso = await imprimirCuponesRifa(
+            result.cuponesRifa.map(RifaCupon.fromJson).toList(),
+          );
+          if (!impreso && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Venta cerrada. Impresión de cupón cancelada; no repita el cobro.'),
+            ));
+          }
+        } catch (_) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Venta cerrada. No se pudo imprimir cupón; no repita el cobro.'),
+            ));
+          }
+        }
+      }
     } catch (e) {
       if (!context.mounted) return;
       final msg = apiErrorMessage(

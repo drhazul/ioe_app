@@ -134,6 +134,7 @@ class PagoCierreResponse {
     required this.totales,
     required this.sumPagos,
     required this.cambio,
+    this.cuponesRifa = const [],
   });
 
   final bool ok;
@@ -143,6 +144,7 @@ class PagoCierreResponse {
   final PagoCierreTotales totales;
   final double sumPagos;
   final double cambio;
+  final List<Map<String, dynamic>> cuponesRifa;
 
   factory PagoCierreResponse.fromJson(Map<String, dynamic> json) {
     return PagoCierreResponse(
@@ -155,6 +157,12 @@ class PagoCierreResponse {
       ),
       sumPagos: _asDouble(json['sumPagos']) ?? 0,
       cambio: _asDouble(json['cambio']) ?? 0,
+      cuponesRifa: (json['cuponesRifa'] is List)
+          ? (json['cuponesRifa'] as List)
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+          : const [],
     );
   }
 }

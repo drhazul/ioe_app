@@ -300,7 +300,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: ':id/configuracion',
                     redirect: (c, s) =>
-                        Env.developmentBusinessEnabled && auth.roleId == 1 ? null : '/masterdata/empresas',
+                        auth.roleId == 1 ? null : '/masterdata/empresas',
                     builder: (c, s) => EmpresaConfiguracionPage(
                       idempresa:
                           int.tryParse(s.pathParameters['id'] ?? '') ?? 0,

@@ -14,6 +14,7 @@ class PromocionModel {
     this.prcDesc,
     this.impDesc,
     this.impCom,
+    this.detallePromo,
   });
 
   final int idProm;
@@ -30,6 +31,7 @@ class PromocionModel {
   final double? prcDesc;
   final double? impDesc;
   final double? impCom;
+  final String? detallePromo;
 
   bool get isActive => (est ?? 0) == 1 || (est ?? 0) == -1;
 
@@ -49,6 +51,7 @@ class PromocionModel {
       prcDesc: _asDouble(json['prcDesc'] ?? json['PRC_DESC']),
       impDesc: _asDouble(json['impDesc'] ?? json['IMP_DESC']),
       impCom: _asDouble(json['impCom'] ?? json['IMP_COM']),
+      detallePromo: _asText(json['detallePromo'] ?? json['DETALLE_PROMO']),
     );
   }
 }
