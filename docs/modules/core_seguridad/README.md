@@ -52,3 +52,8 @@ Enlaces relacionados:
 - Excepción: `REG_SINREQF` sí depende de `USR_MOD_SUC` para alcance de sucursales en usuarios no-admin.
 - En unificación de facturación (`/facturacion/unificaciones/*`), no se debe restringir gestión por `user.suc` del JWT cuando el usuario ya cuenta con permisos de gestión.
 
+
+
+## Tiempo de espera de sesión — preproducción (2026-12-08)
+
+Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.

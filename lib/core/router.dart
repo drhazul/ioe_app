@@ -42,6 +42,7 @@ import '../features/masterdata/cat_ctas/presentation/cat_ctas_form_page.dart';
 import '../features/masterdata/dat_form/dat_form_page.dart';
 import '../features/masterdata/dat_form/dat_form_form_page.dart';
 import '../features/masterdata/datos_maestros/datos_maestros_screen.dart';
+import '../features/masterdata/parametros/session_timeout_page.dart';
 import '../features/modulos/inventarios/inventarios_page.dart';
 import '../features/modulos/inventarios/inventario_form_page.dart';
 import '../features/modulos/inventarios/inventario_det_page.dart';
@@ -420,6 +421,11 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'datos-maestros',
                 builder: (c, s) => const DatosMaestrosScreen(),
+              ),
+              GoRoute(
+                path: 'parametros',
+                redirect: (c, s) => auth.isAdmin ? null : '/masterdata',
+                builder: (c, s) => const SessionTimeoutPage(),
               ),
             ],
           ),

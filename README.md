@@ -262,3 +262,8 @@ Core incorpora BusinessDateTime/UtcInstant. MB51, PS y conteos conservan calenda
 ## Activación productiva CDMX completada (2026-11-05)
 
 Contrato comercial y guardia global activos. CT/SQL/API/App operan CDMX; migración 75/89 aplicada, versiones coordinadas saludables y 34 muestras reales de medianoche correctas. Código experimental de créditos/entidades fiscales permanece desactivado en producción. [Acta, versiones y reversa](../ioe-api/docs/ACTIVACION_CDMX_20261105.md).
+
+
+## Tiempo de espera de sesión — preproducción (2026-12-08)
+
+Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.

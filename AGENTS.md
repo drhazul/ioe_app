@@ -240,3 +240,8 @@ Usar lib/core/time/business_datetime.dart y [contrato coordinado](../ioe-api/doc
 ## Contrato CDMX activo (2026-11-05)
 
 Prevención desplegada junto con DDL/TZ en IOELOCAL; acta canónica ioe-api/docs/ACTIVACION_CDMX_20261105.md. No volver a aplicar manifiesto BEFORE ni reparación FCNC: estado es AFTER. Funciones experimentales de créditos/entidades fiscales requieren su activación propia; DevelopmentBusinessGuard y Env.developmentBusinessEnabled mantienen aislamiento productivo.
+
+
+## Tiempo de espera de sesión — preproducción (2026-12-08)
+
+Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.

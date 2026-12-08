@@ -10,7 +10,7 @@ class MasterDataPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isAdmin = ref.watch(authControllerProvider).roleId == 1;
+    final isAdmin = ref.watch(authControllerProvider).isAdmin;
     return Scaffold(
       appBar: AppBar(title: const Text('Datos Maestros')),
       body: ListView(
@@ -64,6 +64,11 @@ class MasterDataPage extends ConsumerWidget {
             title: const Text('Datos Maestros (Empresa y Reglas)'),
             onTap: () => context.go('/masterdata/datos-maestros'),
           ),
+          if (isAdmin)
+            ListTile(
+              title: const Text('Parámetros de sesión'),
+              onTap: () => context.go('/masterdata/parametros'),
+            ),
         ],
       ),
     );

@@ -44,3 +44,8 @@ Enlaces relacionados:
 - Exportacion Excel global: la hoja `DETALLE TRANSACCIONES` incluye la columna `REQF` (dato entregado por backend desde `PV_CTR_FOL_ASVR.REQF`) y muestra el valor original (`-1/0/1`), sin convertirlo a booleano.
 - Exportacion Excel global: los importes de `RESUMEN DIA` y `DETALLE TRANSACCIONES` deben escribirse como valores numericos y con formato moneda en Excel (no como texto).
 
+
+
+## Tiempo de espera de sesión — preproducción (2026-12-08)
+
+Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.

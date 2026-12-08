@@ -17,20 +17,26 @@ final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
 class AuthController extends StateNotifier<AuthState> {
   static const _jwtExpiryLeeway = Duration(seconds: 30);
   static const _proactiveRefreshBeforeExpiry = Duration(minutes: 2);
-  static const _idleTimeout = Duration(minutes: 15);
+  static const _defaultIdleTimeout = Duration(minutes: 15);
   static const _idleCheckWhileBusy = Duration(seconds: 30);
   static const _activityPersistMinInterval = Duration(seconds: 15);
+  static const _activitySyncMinInterval = Duration(seconds: 15);
 
   final Ref ref;
   final StreamController<AuthState> _controller =
       StreamController<AuthState>.broadcast();
+  Dio? _httpClient;
   Future<String?>? _refreshInFlight;
+  Future<void>? _activitySyncInFlight;
   Timer? _refreshTimer;
   Timer? _idleTimer;
+  Duration? _idleTimeout = _defaultIdleTimeout;
   String? _activeAccessToken;
   int _inFlightProtectedRequests = 0;
   DateTime? _lastUserActivityAtUtc;
   DateTime? _lastPersistedActivityAtUtc;
+  DateTime? _lastActivitySyncAtUtc;
+  Duration _serverClockOffset = Duration.zero;
   String? _activeTransferResumeLocation;
   String? _pendingTransferResumeLocation;
 
@@ -44,23 +50,13 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> _bootstrap() async {
     final storage = ref.read(storageProvider);
     final persistedLastActivity = await storage.getLastActivityAt();
-    if (_isIdleExpired(persistedLastActivity)) {
-      await storage.clear();
-      _setUnauthenticated();
-      return;
-    }
-
     _lastUserActivityAtUtc = persistedLastActivity;
     _lastPersistedActivityAtUtc = persistedLastActivity;
 
     await ensureValidAccessToken();
 
     if (state.isAuthenticated) {
-      if (_lastUserActivityAtUtc == null) {
-        registerUserActivity();
-      } else {
-        _scheduleIdleCheck();
-      }
+      await refreshSessionPolicy();
     }
   }
 
@@ -93,6 +89,7 @@ class AuthController extends StateNotifier<AuthState> {
       }
 
       await storage.saveTokens(access: access, refresh: refresh);
+      _applySessionPolicy(_readMapValue(res.data, 'sessionPolicy'));
       _setAuthenticatedFromToken(access);
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -146,6 +143,7 @@ class AuthController extends StateNotifier<AuthState> {
       }
 
       await storage.saveTokens(access: access, refresh: refresh);
+      _applySessionPolicy(_readMapValue(res.data, 'sessionPolicy'));
       _setAuthenticatedFromToken(access);
     } on DioException catch (e) {
       final msg = apiErrorMessage(
@@ -179,7 +177,7 @@ class AuthController extends StateNotifier<AuthState> {
   void registerUserActivity() {
     if (!state.isAuthenticated) return;
 
-    final now = DateTime.now().toUtc();
+    final now = _serverNowUtc();
     _lastUserActivityAtUtc = now;
     _scheduleIdleCheck();
 
@@ -187,10 +185,14 @@ class AuthController extends StateNotifier<AuthState> {
         _lastPersistedActivityAtUtc == null ||
         now.difference(_lastPersistedActivityAtUtc!) >=
             _activityPersistMinInterval;
-    if (!canPersist) return;
-
-    _lastPersistedActivityAtUtc = now;
-    unawaited(ref.read(storageProvider).saveLastActivityAt(now));
+    if (canPersist) {
+      _lastPersistedActivityAtUtc = now;
+      unawaited(ref.read(storageProvider).saveLastActivityAt(now));
+    }
+    if (_shouldSyncActivity(now)) {
+      _lastActivitySyncAtUtc = now;
+      unawaited(_syncSessionActivity());
+    }
   }
 
   void protectedRequestStarted() {
@@ -206,8 +208,30 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> logout() async {
     _activeTransferResumeLocation = null;
     _pendingTransferResumeLocation = null;
+    var token = await ref.read(storageProvider).getAccessToken();
+    if (!_isAccessTokenUsable(token)) {
+      token = await _refreshAccessToken();
+    }
+    if (token != null && token.isNotEmpty) {
+      try {
+        await _authClient().post(
+          '/auth/logout',
+          options: Options(
+            headers: {'Authorization': 'Bearer $token'},
+            receiveTimeout: const Duration(seconds: 3),
+            sendTimeout: const Duration(seconds: 3),
+            validateStatus: (status) => status != null && status < 500,
+          ),
+        );
+      } catch (_) {}
+    }
     await ref.read(storageProvider).clear();
     _setUnauthenticated();
+  }
+
+  Future<void> onAppResumed() async {
+    if (!state.isAuthenticated) return;
+    await refreshSessionPolicy();
   }
 
   void registerTransferResumeLocation(String location) {
@@ -268,6 +292,7 @@ class AuthController extends StateNotifier<AuthState> {
       if (newAccess == null || newRefresh == null) return null;
 
       await storage.saveTokens(access: newAccess, refresh: newRefresh);
+      _applySessionPolicy(_readMapValue(res.data, 'sessionPolicy'));
       return newAccess;
     } on DioException {
       return null;
@@ -275,7 +300,7 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Dio _authClient() {
-    return Dio(
+    return _httpClient ??= Dio(
       BaseOptions(
         baseUrl: Env.apiBaseUrl,
         connectTimeout: const Duration(seconds: 30),
@@ -283,6 +308,118 @@ class AuthController extends StateNotifier<AuthState> {
         headers: {'Content-Type': 'application/json'},
       ),
     );
+  }
+
+  bool _shouldSyncActivity(DateTime now) {
+    final previous = _lastActivitySyncAtUtc;
+    return previous == null ||
+        now.difference(previous) >= _activitySyncMinInterval;
+  }
+
+  Future<void> _syncSessionActivity() async {
+    final inFlight = _activitySyncInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _sendSessionActivity();
+    _activitySyncInFlight = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_activitySyncInFlight, future)) {
+        _activitySyncInFlight = null;
+      }
+    }
+  }
+
+  Future<void> _sendSessionActivity() async {
+    if (!state.isAuthenticated) return;
+    final token = await _accessTokenForSessionCheck();
+    if (token == null || token.isEmpty) return;
+    try {
+      final response = await _authClient().post(
+        '/session-timeout/activity',
+        options: Options(
+          headers: {'Authorization': 'Bearer $token'},
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        _applySessionPolicy(response.data);
+      } else if (status == 401 || status == 403) {
+        await _expireLocalSession();
+      }
+    } on DioException {
+      // Backend remains authority; local timer still provides responsive UX.
+    }
+  }
+
+  Future<void> refreshSessionPolicy() async {
+    if (!state.isAuthenticated) return;
+    final token = await _accessTokenForSessionCheck();
+    if (token == null || token.isEmpty) return;
+    try {
+      final response = await _authClient().get(
+        '/session-timeout/effective',
+        options: Options(
+          headers: {'Authorization': 'Bearer $token'},
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        _applySessionPolicy(response.data);
+      } else if (status == 401 || status == 403) {
+        await _expireLocalSession();
+      }
+    } on DioException {
+      // Keep local state through a network interruption; next request rechecks server.
+    }
+  }
+
+  void _applySessionPolicy(dynamic value) {
+    if (value is! Map) return;
+    final policy = Map<String, dynamic>.from(value);
+    final enabled = _asBool(policy['enabled']);
+    final minutes = _asInt(policy['durationMinutes']);
+    if (enabled != null && minutes != null && minutes >= 1 && minutes <= 1440) {
+      _idleTimeout = enabled ? Duration(minutes: minutes) : null;
+    }
+    final rawServerNow = policy['serverNowUtc']?.toString();
+    final serverNow = rawServerNow == null
+        ? null
+        : DateTime.tryParse(rawServerNow)?.toUtc();
+    if (serverNow != null) {
+      _serverClockOffset = serverNow.difference(DateTime.now().toUtc());
+    }
+    final rawActivity = policy['lastActivityAtUtc']?.toString();
+    final serverActivity = rawActivity == null
+        ? null
+        : DateTime.tryParse(rawActivity)?.toUtc();
+    if (serverActivity != null &&
+        (_lastUserActivityAtUtc == null ||
+            !serverActivity.isBefore(_lastUserActivityAtUtc!))) {
+      _lastUserActivityAtUtc = serverActivity;
+      _lastPersistedActivityAtUtc = serverActivity;
+      unawaited(ref.read(storageProvider).saveLastActivityAt(serverActivity));
+    }
+    if (state.isAuthenticated) _scheduleIdleCheck();
+  }
+
+  Future<String?> _accessTokenForSessionCheck() async {
+    final access = await ref.read(storageProvider).getAccessToken();
+    if (_isAccessTokenUsable(access)) return access;
+    return ensureValidAccessToken(forceRefresh: true);
+  }
+
+  DateTime _serverNowUtc() {
+    return DateTime.now().toUtc().add(_serverClockOffset);
+  }
+
+  Future<void> _expireLocalSession() async {
+    if (!state.isAuthenticated) return;
+    _pendingTransferResumeLocation = _activeTransferResumeLocation;
+    await ref.read(storageProvider).clear();
+    _setUnauthenticated();
   }
 
   String? _readTokenValue(dynamic data, String key) {
@@ -395,27 +532,30 @@ class AuthController extends StateNotifier<AuthState> {
   void _scheduleIdleCheck() {
     _idleTimer?.cancel();
     if (!state.isAuthenticated) return;
+    final idleTimeout = _idleTimeout;
+    if (idleTimeout == null) return;
 
-    final now = DateTime.now().toUtc();
+    final now = _serverNowUtc();
     final lastActivity = _lastUserActivityAtUtc ?? now;
     final idle = now.difference(lastActivity);
 
-    if (idle >= _idleTimeout) {
+    if (idle >= idleTimeout) {
       _handleIdleTimeout();
       return;
     }
 
-    _idleTimer = Timer(_idleTimeout - idle, _handleIdleTimeout);
+    _idleTimer = Timer(idleTimeout - idle, _handleIdleTimeout);
   }
 
   Future<void> _handleIdleTimeout() async {
     if (!state.isAuthenticated) return;
+    if (_idleTimeout == null) return;
 
-    final now = DateTime.now().toUtc();
+    final now = _serverNowUtc();
     final lastActivity = _lastUserActivityAtUtc ?? now;
     final idle = now.difference(lastActivity);
 
-    if (idle < _idleTimeout) {
+    if (idle < _idleTimeout!) {
       _scheduleIdleCheck();
       return;
     }
@@ -425,15 +565,21 @@ class AuthController extends StateNotifier<AuthState> {
       return;
     }
 
-    _pendingTransferResumeLocation = _activeTransferResumeLocation;
-    await ref.read(storageProvider).clear();
-    _setUnauthenticated();
+    await refreshSessionPolicy();
+    if (!state.isAuthenticated) return;
+    if (!_isIdleExpired(_lastUserActivityAtUtc)) {
+      _scheduleIdleCheck();
+      return;
+    }
+    await _expireLocalSession();
   }
 
   bool _isIdleExpired(DateTime? lastActivityUtc) {
     if (lastActivityUtc == null) return false;
-    final now = DateTime.now().toUtc();
-    return now.difference(lastActivityUtc) >= _idleTimeout;
+    final idleTimeout = _idleTimeout;
+    if (idleTimeout == null) return false;
+    final now = _serverNowUtc();
+    return now.difference(lastActivityUtc) >= idleTimeout;
   }
 
   void _ensureActivityTimestamp() {
@@ -450,9 +596,13 @@ class AuthController extends StateNotifier<AuthState> {
     _idleTimer?.cancel();
     _idleTimer = null;
     _activeAccessToken = null;
+    _idleTimeout = _defaultIdleTimeout;
+    _activitySyncInFlight = null;
     _inFlightProtectedRequests = 0;
     _lastUserActivityAtUtc = null;
     _lastPersistedActivityAtUtc = null;
+    _lastActivitySyncAtUtc = null;
+    _serverClockOffset = Duration.zero;
     _activeTransferResumeLocation = null;
   }
 
@@ -475,6 +625,11 @@ class AuthController extends StateNotifier<AuthState> {
     return null;
   }
 
+  Map<String, dynamic>? _readMapValue(dynamic data, String key) {
+    if (data is! Map || data[key] is! Map) return null;
+    return Map<String, dynamic>.from(data[key] as Map);
+  }
+
   bool? _asBool(dynamic value) {
     if (value is bool) return value;
     if (value is num) return value != 0;
@@ -489,6 +644,7 @@ class AuthController extends StateNotifier<AuthState> {
   @override
   void dispose() {
     _clearRuntimeSessionState();
+    _httpClient?.close(force: true);
     _controller.close();
     super.dispose();
   }

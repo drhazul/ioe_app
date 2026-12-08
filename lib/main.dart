@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:dio/dio.dart';
@@ -67,11 +70,35 @@ Future<void> _checkBackendHealth() async {
   }
 }
 
-class MyApp extends ConsumerWidget {
+class MyApp extends ConsumerStatefulWidget {
   const MyApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(authControllerProvider.notifier).onAppResumed());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final authController = ref.read(authControllerProvider.notifier);
     const appFontSize = 11.0;
@@ -158,15 +185,25 @@ class MyApp extends ConsumerWidget {
       ),
     );
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => authController.registerUserActivity(),
-      onPointerSignal: (_) => authController.registerUserActivity(),
-      child: MaterialApp.router(
-        title: 'IOE',
-        debugShowCheckedModeBanner: false,
-        routerConfig: router,
-        theme: theme,
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent) {
+          authController.registerUserActivity();
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => authController.registerUserActivity(),
+        onPointerHover: (_) => authController.registerUserActivity(),
+        onPointerSignal: (_) => authController.registerUserActivity(),
+        child: MaterialApp.router(
+          title: 'IOE',
+          debugShowCheckedModeBanner: false,
+          routerConfig: router,
+          theme: theme,
+        ),
       ),
     );
   }

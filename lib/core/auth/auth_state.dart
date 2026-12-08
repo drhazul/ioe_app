@@ -7,6 +7,8 @@ class AuthState {
   final int? roleId;
   final bool mustChangePassword;
 
+  bool get isAdmin => roleId == 0;
+
   const AuthState({
     required this.isLoading,
     required this.isAuthenticated,
