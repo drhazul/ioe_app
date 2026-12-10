@@ -3,6 +3,12 @@
 ## Alcance
 - Features Flutter bajo `lib/features/modulos` relacionadas con inventarios: catalogo, inventarios, MB51/MB52, merma, transferencias y sugeridos.
 
+## Traspasos entre almacenes
+- Para `ENCARGADO DE SUCURSAL` (`IDROL=13008`), limitar el módulo a la sucursal asignada y solo habilitar usuarios de `DF01/DF04/DF05`; filtrar la lista por esa sucursal y fijar origen/destino de sucursal en nuevas solicitudes.
+- En transferencias `BODEGA ↔ PISO DE VENTA` con documento fuente, mostrar selección por checkbox antes de confirmar; checkbox de encabezado selecciona todos los resultados visibles. La confirmación debe pedir autorización explícita, conservar cantidades, ocultar `Acciones` y dejar `Liberar`, `Cancelar` y `Editar`. Editar reabre la selección; el flujo manual permanece igual.
+- El AppBar de `DAT_JAA_TRAS` ofrece `Historial` antes de `Nueva solicitud`; el diálogo muestra ID, fecha, almacenes de origen/destino y descripción completa desde `GET /traspasos-almacenes/historial`, con paginación. La columna de descripción debe ajustarse al ancho disponible y permitir varias líneas para que el texto no quede cortado.
+- Mostrar los eventos devueltos por el servidor; no construir ni alterar el historial desde Flutter.
+
 ## Recepción de mercancías
 - Feature: `lib/features/modulos/recepciones`; ruta `/modulos/recepciones`; código `DAT_REC`.
 - Consumir exclusivamente `/recepciones`; no actualizar `DAT_ART`, `DAT_MB51` ni estados de O.C. desde Flutter.
@@ -17,8 +23,8 @@
 - En la captura para Jefe/Analista, usar el mismo resumen compacto y alineado a la izquierda del Encargado, colocar el formulario documental antes de la tabla y no mostrar `Recepción masiva` ni `Completar recepción física`. Esto no modifica las acciones de autorización/rechazo de documentos `VALIDADO`.
 - Si la O.C. tiene una recepción activa, no mostrar captura vacía: cargar el documento persistido, presentar estado de recepción y datos documentales antes de la tabla, y usar una tabla adaptable sin `Pos.` basada en el detalle histórico guardado.
 - Para `JEFE DE INVENTARIOS` (`IDROL=2`) y `ANALISTA DE INVENTARIOS` (`IDROL=9005`), ocultar Cantidad aceptada, Estatus y Productos no solicitados, mostrar Faltantes y Sobrantes derivados de `REC_INCI_PED`, y etiquetar la autorización final como `Contabilizar`.
-- La cola de Jefe y Analista conserva O.C. `PROCESADO/VALIDADO/RECHAZADO` según la etapa administrativa. En una O.C. `PROCESADO`, el Jefe reutiliza el diseño de captura del Encargado y su acción principal es `Validar recepción`: crea el documento, solicita autorización, cierra el detalle y lo deja `VALIDADO`, sin contabilizarlo automáticamente. El Analista conserva el flujo de creación, validación y contabilización inmediata. Al contabilizar, la O.C. se cierra como `CONTABILIZADO` aunque existan cantidades no recibidas y no vuelve a Pedidos pendientes.
-- En un documento `VALIDADO`, el botón explícito `Contabilizar` del Jefe y Analista debe confirmar antes de llamar a autorización y cerrar el detalle únicamente cuando el backend responda correctamente. Después debe abrir Histórico filtrado por la O.C.; tanto la recepción como `Estado O.C.` quedan `CONTABILIZADO`.
+- La cola de Jefe y Analista conserva O.C. `PROCESADO/VALIDADO/RECHAZADO` según la etapa administrativa. En una O.C. `PROCESADO`, el Jefe reutiliza el diseño de captura del Encargado y su acción principal es `Validar recepción`: crea el documento, solicita autorización, cierra el detalle y lo deja `VALIDADO`, sin contabilizarlo automáticamente. El Analista conserva el flujo de creación, validación y contabilización inmediata. Al contabilizar, la O.C. queda `RECIBIDO`, aunque existan faltantes, y no vuelve a Pedidos pendientes; el documento de recepción conserva `CONTABILIZADO`.
+- En un documento `VALIDADO`, el botón explícito `Contabilizar` del Jefe y Analista debe confirmar antes de llamar a autorización y cerrar el detalle únicamente cuando el backend responda correctamente. Después debe abrir Histórico filtrado por la O.C.; la recepción queda `CONTABILIZADO` y `Estado O.C.` queda `RECIBIDO`.
 - En captura DAT_REC, los filtros jerárquicos deben reutilizar `/jrqdepa`, `/jrqsubd`, `/jrqclas`, `/jrqscla` y `/jrqscla2`; cada nivel y `SPH/CYL/ADIC` puede aplicarse individualmente, mientras la cascada es solo una ayuda para acotar opciones. La vista agrupada usa la ruta jerárquica completa y no debe alterar selecciones ni cantidades al alternar con la vista por artículos. Mantener el bloque de botones alineado a la izquierda.
 - `Rechazar mercancía` es exclusivo del Encargado en la captura, requiere motivo y envía todos los renglones pendientes con tipo `RECHAZO`; tras guardar debe cerrar la vista. Los documentos `RECHAZADO` no reaparecen para el Encargado y Jefe/Analista los abren en consulta.
 - En `VALIDADO`, solo el Jefe (`IDROL=2`) muestra edición documental y la columna `Acciones`, exclusivamente para modificar el costo; la cantidad física ya validada es de solo lectura. La tabla incluye `Pos.`, el tipo de recepción permanece bloqueado y los folios persistidos se muestran separadamente. También reutiliza los filtros `DEP/SDEP/CLS/SCLS/SCLS2/SPH/CYL/ADIC`, la vista por jerarquías y la paginación de 100 artículos de la captura del Encargado.
@@ -49,9 +55,12 @@
 - Debe listar todas las O.C. consumiendo `/sugeridos`, permitir abrir detalle y mantener boton superior de nueva O.C.
 - Para `JEFE DE INVENTARIOS` (`IDROL=2`), habilitar `Cancelar` también en `PROCESADO`; el API debe rechazar la operación si ya existe recepción activa/contabilizada o cantidad recibida.
 - Para `JEFE DE INVENTARIOS` (`IDROL=2`) y `ANALISTA DE INVENTARIOS` (`IDROL=9005`), el filtro Estatus de Órdenes de compra oculta únicamente `PARCIAL`; el catálogo y los demás perfiles no se modifican.
+- El AppBar de DAT_ORD_COMP ofrece `Descargar Excel` después de consultar; exporta todas las órdenes coincidentes con los filtros aplicados y las columnas de datos de la tabla, excluyendo acciones.
+- El Excel de DAT_ORD_COMP aplica filtro de Excel a los encabezados y usa un relleno azul claro con texto en negritas; conservar el contenido como una tabla sencilla.
 - El catálogo debe mostrar `RECHAZADO` al Jefe. En ese estado, la tabla de detalle expone solo `Editar cantidad`: no permite agregar, eliminar ni modificar costo/unidad. El botón `Cancelar` queda habilitado para el Jefe y el API conserva la validación autoritativa.
 - En detalle `RECHAZADO`, el Jefe muestra `Devolver a sucursal`; exige motivo, llama `POST /sugeridos/:nped/devolver-sucursal` y cierra al responder. El Encargado volverá a ver la O.C. como `PROCESADO` con cantidades del borrador en cero.
 - El filtro de O.C. del Jefe muestra `VALIDADO`. Esas cabeceras deben listarse también en DAT_REC para revisión administrativa; el Encargado sigue limitado exclusivamente a `PROCESADO`.
+- En DAT_ORD_COMP, una O.C. con recepción contabilizada se presenta como `RECIBIDO`; `CONTABILIZADO` corresponde únicamente al documento de Recepción de mercancías.
 - Para el Jefe, `Cancelar` también se habilita en `VALIDADO`. La app conserva la confirmación existente y delega al API la comprobación de cantidades recibidas y movimientos; la recepción queda `CANCELADO` y la O.C. debe permanecer consultable como `ANULADO`.
 
 ## Merma
@@ -64,6 +73,8 @@
 - Detalle: `/#/modulos/transferencias/:doc`.
 - Reportes: `/#/modulos/transferencias-reportes` y detalle `/#/modulos/transferencias-reportes/:doc`.
 - Codigo de menu gestion: `DAT_JAA_TRAN`; codigo de menu reportes: `DAT_REP_TRAN`.
+- `JEFE DE COMPRAS Y REABASTO` usa `DAT_JAA_TRAN` con la misma interfaz y acciones que `JEFE DE INVENTARIOS`; la interfaz identifica el rol desde los datos incluidos en el token.
+- Para el usuario `jefcom` con rol `JEFE DE COMPRAS Y REABASTO`, los selectores de solicitud usan todas las sucursales devueltas por `/transferencias/catalogos/sucursales`; los demás perfiles conservan sus listas vigentes.
 - Consumir exclusivamente `/transferencias` del backend; no usar tablas o endpoints legacy de traspasos.
 - `Enviar a autorizacion` debe pedir confirmacion, cerrar el detalle al completar y refrescar la cola de notificaciones; el jefe de inventarios ve las pendientes como nueva solicitud de la sucursal solicitante.
 - En detalle, `JEFE DE INVENTARIOS` debe ver `Cantidad liberada` y `Total liberada`; su columna de acciones solo edita `CTD_LIB`, dejando que backend calcule `CTOLIB`.

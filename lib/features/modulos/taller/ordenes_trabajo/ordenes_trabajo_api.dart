@@ -414,6 +414,22 @@ class OrdenesTrabajoApi {
         .toList(growable: false);
   }
 
+  Future<List<OrdenTrabajoColaboradorOption>>
+  fetchMermaAnalistaColaboradores() async {
+    final res = await dio.get('/ordenes-trabajo/merma/colaboradores-analista');
+    final map = Map<String, dynamic>.from(res.data as Map);
+    final rawItems = (map['items'] as List?) ?? const [];
+    return rawItems
+        .whereType<Map>()
+        .map(
+          (item) => OrdenTrabajoColaboradorOption.fromJson(
+            Map<String, dynamic>.from(item),
+          ),
+        )
+        .where((item) => item.idopv.trim().isNotEmpty)
+        .toList(growable: false);
+  }
+
   Future<List<OrdenTrabajoSucursalOption>> fetchSucursales() async {
     final res = await dio.get('/dat-suc');
     final rawItems = (res.data as List?) ?? const [];

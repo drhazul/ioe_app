@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -14,15 +15,18 @@ class _WebExcelExporter implements ExcelExporter {
     final blob = web.Blob(
       parts,
       web.BlobPropertyBag(
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        type:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       ),
     );
     final url = web.URL.createObjectURL(blob);
     final anchor = web.HTMLAnchorElement()
       ..href = url
       ..download = filename;
+    web.document.body?.appendChild(anchor);
     anchor.click();
-    web.URL.revokeObjectURL(url);
+    anchor.remove();
+    Timer(const Duration(seconds: 1), () => web.URL.revokeObjectURL(url));
     return true;
   }
 }

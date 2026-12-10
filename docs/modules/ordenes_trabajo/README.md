@@ -82,6 +82,10 @@ Enlaces relacionados:
 - regla de mantenimiento (2026-04-07): cualquier cambio de flujo/validacion de estado (incluyendo requisitos de laboratorio o colaborador) aplicado en botoneras del panel debe aplicarse tambien en los modulos equivalentes de Home (`/enviar`, `/asignar`, `/regresar-tienda`, `/recibir`, `/entregar`) dentro del mismo ajuste.
 - matriz botones ORD (2026-03-24): `JEF_TALLER/TALLER` conserva flujo completo e impresión; `ANALISTA_ORD/ANALISTA` ve `Ver detalle`, `Autorizar`, `Enviar`, `Asignar laboratorio`, `Entregar` e `Imprimir etiqueta`; `ENC_MAQUILA/ENCARGADO_MAQUILA/ENC_BISEL/ENCARGADO_BISELADO` ve `Ver detalle`, `Asignar`, `Trabajo terminado`, `Regresar incidencia`, `Regresar a tienda` y `Recibir`.
 - etiqueta ORD legado (2026-03-24): `Imprimir etiqueta` genera una página por ORD seleccionada con tamaño fijo `76mm x 51mm`, reutilizando `ticket_ords_legacy_layout.dart`.
+- etiqueta ORD (2026-12-04): `FCNS` y `FCNTE` se imprimen como `dd/MM/yyyy`; `HR_ENT` usa reloj de 12 horas con `AM/PM`.
+- `DAT_JAO_ORD` (2026-12-04): `Servicio` se clasifica con el tipo, descripción y material registrados en la ORD para distinguir bisel, rebisel, tallado y servicios adicionales; si esos datos no permiten identificarlo, muestra guion.
+- Etiqueta de `DAT_JAO_ORD` (2026-12-05): la descripción VP BASE admite salto automático de línea y el bloque se desplaza 2.5 mm hacia abajo para acercar el comentario al borde inferior, compensado con el espacio vacío final del comentario.
+- Etiqueta de `DAT_JAO_ORD` (2026-12-05): el QR se desplaza 1.8 mm a la derecha, manteniendo fija la posición del texto y el ancho total reservado.
 - escaneo con captura manual (lector físico por Enter) y opción de cámara (`mobile_scanner`) para recepción/entrega.
 - `detalle` de cabecera/renglones disponible desde panel para trazabilidad rápida.
 - `Enviar` permanece habilitado sin selección: abre modal para digitar o escanear ORD, valida estatus `3 (NUEVA AUTORIZADA)` y agrega relación persistente en appstate (campos no editables, con eliminación por renglón).
@@ -93,7 +97,7 @@ Enlaces relacionados:
 - `Scan entregar` valida estado previo `ESTSEGU=10` y confirma transición por lote a `ESTSEGU=11`.
 - el flujo de recepción elimina selección de destino (`TALLER/ANALISTA`) y unifica operación desde `Scan recibir`.
 - Consulta estado (2026-10-21): al entrar no precarga resultados; `Aplicar filtros` sin criterios consulta todas las ORDs permitidas por rol/permisos, paginadas. `Todos` muestra el flujo actual; `Est. flujo` incluye `SIN FLUJO` y, al seleccionar un flujo específico, muestra el historial de cada ORD hasta ese flujo inclusive para Jefe y Auxiliar Jefe de Taller. El backend aplica la visibilidad por rol y laboratorio antes de paginar y calcular el total.
-- Reportes de Taller (`DAT_JAO_REP`) conserva sus columnas y filtros de reporte, consulta ORDs por historial de flujo con el mismo criterio de fechas que Consulta Estado, y mantiene la exportación Excel alineada con el flujo y filtros aplicados.
+- Reportes de Taller (`DAT_JAO_REP`) no muestra la columna `Servicio` en la grilla ni en la exportación. La consulta mantiene filtros y criterios de historial de flujo existentes.
 - Reportes de Taller (`DAT_JAO_REP`): `Asignado` muestra el nombre del laboratorio siempre que tenga `UBILAB='EXTERNO'`, con o sin colaborador asignado; en el Excel, `F. sol` y `F. ent` se muestran como `dd/MM/yyyy`.
 - Reportes de Taller (`DAT_JAO_REP`, `ANALISTA_ORD`): al seleccionar flujo `4`, la grilla muestra la columna `Motivo` con el motivo de anulación. No se presenta en otros roles ni en otros módulos.
 - Reportes de Taller (`DAT_JAO_REP`, `ANALISTA_ORD`): el AppBar permite descargar Excel con todos los resultados que coinciden con los filtros aplicados; para flujo `4`, el archivo incluye `Motivo`.
@@ -153,4 +157,4 @@ Enlaces relacionados:
 - Consulta Estado de ORDs (`JEF_TALLER` y Auxiliar Jefe de Taller): la grilla muestra `Tiempo por flujo` con la duración de cada transición mostrada desde `FCNR`; el flujo vigente se calcula hasta la hora del servidor.
 - Consulta Estado (`DAT_JAO_ORD_ESTADO`, 2026-11-11): `Tiempo por flujo` usa ancho fijo de 120 px en la vista compacta para acercarlo a `Realizó movimiento`; el tooltip conserva el valor completo.
 - Reportes de Taller (`DAT_JAO_REP`, todos los roles y flujos): mostrar y exportar `Precio cobrado` por artículo en cualquier flujo, desde la fuente histórica que entregue API.
-- Reportes de Taller (`DAT_JAO_REP`, `JEF_TALLER`): al elegir `Merma` en `Otros`, mostrar `Costo del servicio` usando `PVTA` del artículo de la sucursal y conservar la columna al exportar Excel; `Costo del artículo` sigue usando `CTOP`.
+- Reportes de Taller (`DAT_JAO_REP`, `JEF_TALLER`): al elegir `Merma` en `Otros`, mostrar el `Costo del servicio` que envía la API desde el costo (`CTOP`) del artículo de servicio facturado; `Costo del artículo` sigue usando el `CTOP` del artículo mermado. Grilla y Excel consumen el mismo valor.

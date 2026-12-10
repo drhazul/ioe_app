@@ -26,6 +26,7 @@
 - `POST /ordenes-trabajo/:iord/autorizar|enviar|recibir|entregar|garantia|cambio-material|merma`.
 - `POST /ordenes-trabajo/enviar/validar`, `POST /ordenes-trabajo/enviar/lote`.
 - `GET /ordenes-trabajo/asignar/colaboradores`, `POST /ordenes-trabajo/asignar/validar`, `POST /ordenes-trabajo/asignar/lote`.
+- Para merma con `TRABAJO MAL CAPTURADO POR ANALISTA`, mostrar un selector dedicado de colaboradores como el de cajero: IDs `6003/6008` y colaboradores activos de `CONTROL DE CALIDAD` o `ANALISTA DE TALLER`, respetando el alcance de sucursales del usuario y exigiendo selección antes de solicitar autorización.
 - `POST /ordenes-trabajo/trabajo-terminado/validar`, `POST /ordenes-trabajo/trabajo-terminado/lote`.
 - `POST /ordenes-trabajo/regresar-incidencia/validar`, `POST /ordenes-trabajo/regresar-incidencia/lote`.
 - `POST /ordenes-trabajo/regresar-tienda/validar`, `POST /ordenes-trabajo/regresar-tienda/lote`.
@@ -56,8 +57,11 @@
 - regla obligatoria de paridad (2026-04-07): cuando se modifique una validacion o transicion de flujo en las botoneras del panel, se debe aplicar la misma regla en los modulos equivalentes de Home (`enviar`, `asignar`, `regresar-tienda`, `recibir`, `entregar`) y validar mensajes/confirmaciones en ambos frentes en el mismo cambio.
 - matriz visible ORDs (2026-03-24): `JEF_TALLER/TALLER` conserva todo el flujo operativo e impresión; `ANALISTA_ORD/ANALISTA` solo muestra `Ver detalle`, `Autorizar`, `Enviar`, `Asignar laboratorio`, `Entregar` e `Imprimir etiqueta`; `ENC_MAQUILA/ENCARGADO_MAQUILA/ENC_BISEL/ENCARGADO_BISELADO` solo muestra `Ver detalle`, `Asignar`, `Trabajo terminado`, `Regresar incidencia`, `Regresar a tienda` y `Recibir`.
 - `DAT_JAO_ORD` (2026-11-05): `ANALISTA_ORD` también puede usar `Incidencia`; conserva el flujo existente de captura/validación, selección obligatoria de motivo y cambio a flujo 9.
+- `DAT_JAO_ORD` (2026-12-02): Control de Calidad ve en `Opciones de Trabajo` las mismas acciones operativas que `ANALISTA_ORD`, sujeto a la matriz de flujos; validar y ejecutar con permisos equivalentes. Reportes y Consulta Estado de Control de Calidad siguen siendo de solo lectura.
 - `DAT_JAO_ORD` (2026-11-05): `ANALISTA_ORD` debe ver ORDs internas y externas en flujo 9 para continuar incidencias de merma/cambio; la tabla no debe limitar ese flujo con `SOLO_EXTERNO`.
 - etiqueta ORD legado (2026-03-24): `Imprimir etiqueta` usa `lib/features/modulos/taller/etiqueta/ticket_ords_legacy_layout.dart` con formato fijo `76mm x 51mm`, una etiqueta por ORD seleccionada.
+- etiqueta ORD (2026-12-05): la descripción VP BASE debe mostrarse completa y continuar automáticamente en renglones dentro del ancho disponible. Desplazar el bloque completo 2.5 mm hacia abajo para acercar el comentario al borde inferior, conservando el tamaño de página y compensando con el espacio vacío final del comentario.
+- etiqueta ORD (2026-12-05): desplazar solo el QR 1.8 mm hacia la derecha y conservar el ancho total de su margen para no mover la descripción ni los demás elementos.
 - botón `Enviar` siempre habilitado para roles con permiso `ENVIAR`; si no hay selección abre modal para digitar/escanear ORD.
 - en modal de envío, cada ORD se valida contra backend en estatus `3 (NUEVA AUTORIZADA)` y se agrega a appstate persistente no editable (`IORD`, cliente, nombre cliente, artículo, descripción, cantidad); cada renglón se puede eliminar de la relación.
 - en modal de envío, se elimina botón `Agregar ORD`; la captura manual agrega la ORD al presionar `Enter` dentro del `TextField` de `ORD`.
@@ -141,3 +145,5 @@
 - Cambio/merma: el detalle operativo ofrece `Cancelar solicitud` para ORDs en 9.1/9.2 antes de crear la ORD derivada; solicita motivo, confirma regreso a `ESTSEGU=8`, conserva colaborador/laboratorio asignados y refresca el panel al terminar. No mostrarlo en Consulta Estado ni en procesos finalizados.
 - Cambio/merma parcial: tras autorizar, informar la ORD derivada por la cantidad afectada y mostrar `IORD_REMANENTE` cuando el backend genere una orden activa por `CTD - CTD_C_M`; la orden remanente conserva el artículo original y sigue en flujo `8`.
 - Cambio material parcial: si `CTD_C_M < CTD` original, conservar la misma IORD original activa en flujo `3` con el artículo original y `CTD = CTD - CTD_C_M`; la nueva IORD queda en flujo `3` con el artículo nuevo y `CTD = CTD_C_M`. Si el cambio es total, mantener el cierre actual de la ORD original. Esta regla no modifica el proceso de merma.
+- Reportes de Taller (`DAT_JAO_REP`, `JEF_TALLER`, `Otros > Merma`): la grilla y Excel muestran el `COSTO_SERVICIO` calculado por API con `CTOP` del artículo de servicio facturado, no con `PVTA` del artículo mermado.
+- Reportes de Taller (`DAT_JAO_REP`): muestra `SERVICIO` calculado por API desde el cobro y material de la ORD, también en Excel; usa `-` cuando no hay servicio identificable.

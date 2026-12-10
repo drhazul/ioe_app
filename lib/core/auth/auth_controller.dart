@@ -335,6 +335,8 @@ class AuthController extends StateNotifier<AuthState> {
         username: payload['username'] as String?,
         suc: payload['suc'] as String?,
         roleId: _asInt(payload['roleId']),
+        roleCode: payload['roleCode'] as String?,
+        roleName: payload['roleName'] as String?,
         mustChangePassword: _asBool(payload['mustChangePassword']) ?? false,
       ),
     );
@@ -350,6 +352,8 @@ class AuthController extends StateNotifier<AuthState> {
         username: null,
         suc: null,
         roleId: null,
+        roleCode: null,
+        roleName: null,
         mustChangePassword: false,
       ),
     );
@@ -364,6 +368,8 @@ class AuthController extends StateNotifier<AuthState> {
         current.username == next.username &&
         current.suc == next.suc &&
         current.roleId == next.roleId &&
+        current.roleCode == next.roleCode &&
+        current.roleName == next.roleName &&
         current.mustChangePassword == next.mustChangePassword;
     if (unchanged) return;
 

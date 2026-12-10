@@ -7,6 +7,7 @@ import 'package:ioe_app/core/app_theme.dart';
 import '../../../../../core/auth/auth_controller.dart';
 import '../../../../../core/storage.dart';
 import '../../domain/transferencia_models.dart';
+import '../../domain/transferencias_role_policy.dart';
 import '../../providers/transferencia_provider.dart';
 
 class TransferenciasPage extends ConsumerStatefulWidget {
@@ -51,7 +52,7 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    final isJefeInventarios = auth.roleId == 2;
+    final isJefeInventarios = isTransferenciasInventoryChief(auth);
     final isLimitedEstatusRole = auth.roleId == 13008 || auth.roleId == 14008;
     final hideEstatusFilter = isJefeInventarios || isLimitedEstatusRole;
     final hideSucursalFilter = isLimitedEstatusRole;
@@ -179,10 +180,17 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
                     width: 150,
                     child: asyncSucursales.when(
                       data: (sucs) {
+                        final isComprasReabasto =
+                            isComprasReabastoTransferenciasUser(auth);
                         final filterSucs =
                             sucs
                                 .map((s) => s.trim().toUpperCase())
-                                .where(_filterSucursales.contains)
+                                .where(
+                                  (s) =>
+                                      s.isNotEmpty &&
+                                      (isComprasReabasto ||
+                                          _filterSucursales.contains(s)),
+                                )
                                 .toSet()
                                 .toList()
                               ..sort();
@@ -286,7 +294,9 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
     final hideSucursalFilter = auth.roleId == 13008 || auth.roleId == 14008;
     final hideUsuarioFilter = auth.roleId == 13008 || auth.roleId == 14008;
     final hideEstatusFilter =
-        auth.roleId == 2 || auth.roleId == 13008 || auth.roleId == 14008;
+        isTransferenciasInventoryChief(auth) ||
+        auth.roleId == 13008 ||
+        auth.roleId == 14008;
     final hasVisibleFilter =
         _docCtrl.text.trim().isNotEmpty ||
         (!hideUsuarioFilter && _usuarioCtrl.text.trim().isNotEmpty) ||
@@ -375,7 +385,9 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
     final items = await ref.read(transferenciaNotificacionesProvider.future);
     await _markNotificationsSeen(items);
     if (!mounted) return;
-    final isJefeInventarios = ref.read(authControllerProvider).roleId == 2;
+    final isJefeInventarios = isTransferenciasInventoryChief(
+      ref.read(authControllerProvider),
+    );
     final selectedDoc = await showDialog<String>(
       context: context,
       builder: (_) =>
@@ -403,7 +415,9 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
   Future<void> _markNotificationsSeen(List<TransferenciaDocModel> items) async {
     final scope = _seenNotificationScope;
     if (scope == null) return;
-    final isJefeInventarios = ref.read(authControllerProvider).roleId == 2;
+    final isJefeInventarios = isTransferenciasInventoryChief(
+      ref.read(authControllerProvider),
+    );
     final visibleItems = _visibleNotificationItems(items, isJefeInventarios);
     final nextKeys = {
       ..._seenNotificationKeys,
@@ -683,12 +697,24 @@ class _CreateTransferenciaDialogState
           mainAxisSize: MainAxisSize.min,
           children: [
             sucsAsync.when(
-              data: (_) {
+              data: (catalogSucursales) {
                 final allTransferSucs = _transferSucursales.toList()..sort();
-                final validOrigenSucs = _originSucursales.toList()..sort();
-                final isJefeInventarios = auth.roleId == 2;
+                final isComprasReabasto =
+                    isComprasReabastoTransferenciasUser(auth);
+                final catalogTransferSucs = catalogSucursales
+                    .map((suc) => suc.trim().toUpperCase())
+                    .where((suc) => suc.isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+                final validOrigenSucs = isComprasReabasto
+                    ? catalogTransferSucs
+                    : (_originSucursales.toList()..sort());
+                final isJefeInventarios = isTransferenciasInventoryChief(auth);
                 final userSuc = (auth.suc ?? '').trim().toUpperCase();
-                final allowedSucs = isJefeInventarios
+                final allowedSucs = isComprasReabasto
+                    ? catalogTransferSucs
+                    : isJefeInventarios
                     ? validOrigenSucs
                     : _transferSucursales.contains(userSuc)
                     ? <String>[userSuc]

@@ -144,6 +144,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       !widget.isReportesTaller &&
       widget.panelMode == OrdenesTrabajoPanelMode.estado;
 
+  bool get _showServiceColumn =>
+      !widget.isReportesTaller &&
+      widget.panelMode == OrdenesTrabajoPanelMode.operativo;
+
   bool get _isControlCalidadReportUser {
     if (!widget.isReportesTaller) return false;
     final roleCode = ref.read(_panelProvider).valueOrNull?.roleCode ?? '';
@@ -160,8 +164,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     'LABORATORIO': 170,
     'IORD': 145,
     'CLIENTE': 260,
-    'ARTICULO': 120,
     'DESCRIPCION': 260,
+    'SERVICIO': 260,
     'CTD': 70,
     'PRECIO_COBRADO': 130,
     'COSTO_ARTICULO': 120,
@@ -183,8 +187,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     'LABORATORIO': 'Laboratorio',
     'IORD': 'IORD',
     'CLIENTE': 'Cliente',
-    'ARTICULO': 'Articulo',
     'DESCRIPCION': 'Descripcion',
+    'SERVICIO': 'Servicio',
     'CTD': 'CTD',
     'PRECIO_COBRADO': 'Precio cobrado',
     'COSTO_SERVICIO': 'Costo del servicio',
@@ -391,8 +395,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
               child: panelAsync.when(
                 skipLoadingOnRefresh: true,
                 skipLoadingOnReload: true,
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => _buildPanelLoadError(error),
                 data: (panel) => Padding(
                   padding: const EdgeInsets.all(16),
@@ -857,9 +860,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     final hasSelection = selectedCount > 0;
     final hasSingleSelection = selectedCount == 1 && selected != null;
     final allowedActions = panel?.allowedActions ?? const <String>{};
-    final isAnalistaOrd =
-        panel?.roleCode.trim().toUpperCase() == 'ANALISTA_ORD';
-    bool can(String action) => isAnalistaOrd
+    final roleCode = panel?.roleCode.trim().toUpperCase();
+    final usesAnalistaOrdActions =
+        roleCode == 'ANALISTA_ORD' || roleCode == 'CONTROL_CALIDAD';
+    bool can(String action) => usesAnalistaOrdActions
         ? allowedActions.contains(action)
         : _isAdmin || allowedActions.contains(action);
     final actions = <_OrdenTrabajoToolbarAction>[];
@@ -1165,6 +1169,12 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     final compactInventoryTable =
         !widget.isReportesTaller &&
         widget.panelMode == OrdenesTrabajoPanelMode.operativo &&
+        <String>{
+          'INVJEF',
+          'SUPDEINV',
+        }.contains(panel.roleCode.trim().toUpperCase());
+    final singleSelectInventoryTable =
+        compactInventoryTable &&
         panel.roleCode.trim().toUpperCase() == 'INVJEF';
     final deferMessage = _deferredLoadMessage(currentFilter);
     if (deferMessage != null) {
@@ -1233,7 +1243,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         : _scaledTableHeight(34 + (_tableFontSize * 0.8));
 
     final columns = <DataColumn>[
-      if (!compactInventoryTable)
+      if (!singleSelectInventoryTable)
         DataColumn(
           label: SizedBox(
             width: 28,
@@ -1250,8 +1260,9 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       _tableDataColumn('LABORATORIO', widthFor('LABORATORIO')),
       _tableDataColumn('IORD', widthFor('IORD')),
       _tableDataColumn('CLIENTE', widthFor('CLIENTE')),
-      _tableDataColumn('ARTICULO', widthFor('ARTICULO')),
       _tableDataColumn('DESCRIPCION', widthFor('DESCRIPCION')),
+      if (_showServiceColumn)
+        _tableDataColumn('SERVICIO', widthFor('SERVICIO')),
       _tableDataColumn('CTD', widthFor('CTD'), textAlign: TextAlign.center),
       if (widget.isReportesTaller)
         _tableDataColumn(
@@ -1291,7 +1302,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     ];
 
     final dataTable = DataTable(
-      showCheckboxColumn: compactInventoryTable,
+      showCheckboxColumn: singleSelectInventoryTable,
       horizontalMargin: compactInventoryTable ? 12 : 2,
       checkboxHorizontalMargin: compactInventoryTable ? 8 : 2,
       columnSpacing: compactInventoryTable
@@ -1325,7 +1336,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
               panel.laboratorios,
             );
             final cells = <DataCell>[
-              if (!compactInventoryTable)
+              if (!singleSelectInventoryTable)
                 DataCell(
                   Checkbox(
                     value: selected,
@@ -1358,7 +1369,6 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                   maxLines: rowMaxLines,
                 ),
               ),
-              DataCell(_tableCellText(row.art, width: widthFor('ARTICULO'))),
               DataCell(
                 _tableCellText(
                   row.descArt,
@@ -1366,6 +1376,14 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                   maxLines: rowMaxLines,
                 ),
               ),
+              if (_showServiceColumn)
+                DataCell(
+                  _tableCellText(
+                    _columnValueText(panel, row, 'SERVICIO'),
+                    width: widthFor('SERVICIO'),
+                    maxLines: rowMaxLines,
+                  ),
+                ),
               DataCell(
                 _tableCellText(
                   _money(row.ctd),
@@ -1469,7 +1487,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             return DataRow(
               selected: selected,
               onSelectChanged: (value) {
-                if (compactInventoryTable) {
+                if (singleSelectInventoryTable) {
                   _selectSingleInventoryOrd(row.iord, value ?? false);
                 } else {
                   _toggleRowSelection(row.iord, !selected);
@@ -1488,7 +1506,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: dataTable,
-              ),
+          ),
         ),
       ),
     );
@@ -1607,18 +1625,18 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       'LABORATORIO',
       'IORD',
       'CLIENTE',
-      'ARTICULO',
       'DESCRIPCION',
+      if (_showServiceColumn) 'SERVICIO',
       'CTD',
       'FLUJO',
       'F_SOL',
       'F_ENT',
     ];
     if (widget.isReportesTaller) {
-      keys.insert(9, 'COSTO_ARTICULO');
-      keys.insert(10, 'PRECIO_COBRADO');
-      keys.insert(11, 'COSTO_MATERIAL');
-      keys.insert(12, 'COSTO_SERVICIO');
+      keys.insert(8, 'COSTO_ARTICULO');
+      keys.insert(9, 'PRECIO_COBRADO');
+      keys.insert(10, 'COSTO_MATERIAL');
+      keys.insert(11, 'COSTO_SERVICIO');
       keys.add('RESPONSABLE_MERMA');
     }
     if (showFlowDuration) {
@@ -1631,7 +1649,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       keys.insert(actorIndex, 'QUIEN_REALIZO');
     }
     if (showAsign) {
-      keys.insert(widget.isReportesTaller ? 12 : 9, 'ASIGNADO');
+      keys.insert(widget.isReportesTaller ? 12 : 8, 'ASIGNADO');
     }
     return keys;
   }
@@ -1764,10 +1782,12 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         return row.iord;
       case 'CLIENTE':
         return '${row.clien} ${row.ncliente}'.trim();
-      case 'ARTICULO':
-        return row.art;
       case 'DESCRIPCION':
         return row.descArt;
+      case 'SERVICIO':
+        return widget.isReportesTaller
+            ? row.raw['SERVICIO']?.toString() ?? '-'
+            : _servicioCobrado(row);
       case 'CTD':
         return _money(row.ctd);
       case 'COSTO_ARTICULO':
@@ -1796,6 +1816,94 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       default:
         return '';
     }
+  }
+
+  String _servicioCobrado(OrdenTrabajoItem row) {
+    String normalize(Object? value) => (value?.toString() ?? '')
+        .toUpperCase()
+        .replaceAll('Á', 'A')
+        .replaceAll('É', 'E')
+        .replaceAll('Í', 'I')
+        .replaceAll('Ó', 'O')
+        .replaceAll('Ú', 'U')
+        .replaceAll(RegExp(r'[^A-Z0-9]+'), ' ')
+        .trim();
+
+    final description = normalize(row.descArt);
+    final orderInfo = normalize([row.tipo, row.raw['MAT']].join(' '));
+    final identifiedInfo = '$description $orderInfo';
+    final hasPoly = RegExp(
+      r'\bPOLY\b|\bPOLI\b|POLICARB',
+    ).hasMatch(identifiedInfo);
+    final hasCr39 = RegExp(r'CR\s*39|CR39').hasMatch(identifiedInfo);
+    final hasHiIndex = RegExp(r'HI\s*INDEX|HIINDEX').hasMatch(identifiedInfo);
+    final material = hasPoly
+        ? 'POLY'
+        : (hasCr39 || hasHiIndex ? 'CR-39/HI INDEX' : '');
+    final style = RegExp(r'3\s*PIEZ|BISEL\s*0?3|\b3P\b').hasMatch(description)
+        ? '3 PIEZAS'
+        : description.contains('RANUR')
+        ? 'RANURADO'
+        : 'COMPLETO';
+
+    final standaloneServices = <String>[
+      if (description.contains('ENTINT')) 'ENTINTADO',
+      if (description.contains('FACET')) 'FACETADO',
+      if (description.contains('PLAQUET')) 'PLAQUETA',
+      if (description.contains('TORNIL')) 'TORNILLO',
+      if (description.contains('AJUST')) 'AJUSTE',
+      if (description.contains('GRAPA')) 'GRAPA',
+    ];
+    final hasMainServiceDescription =
+        description.contains('BISEL') ||
+        description.contains('TALLAD') ||
+        description.contains('BLUE RAY') ||
+        description.contains('BLUERAY') ||
+        description.contains('POLARIZ');
+    if (standaloneServices.isNotEmpty && !hasMainServiceDescription) {
+      return standaloneServices.join(', ');
+    }
+
+    final isRebisel = RegExp(r'RE\s*BISEL').hasMatch(identifiedInfo);
+    final isBisel =
+        description.contains('BISEL') ||
+        row.tipo.trim().toUpperCase() == 'BISELADO';
+    final isTallado =
+        row.tipo.trim().toUpperCase() == 'TALLADO' ||
+        description.contains('TALLAD');
+    String? primaryService;
+
+    if (isRebisel) {
+      final rebiselStyle = style == 'RANURADO' ? 'RANURADO' : 'COMPLETO';
+      primaryService =
+          'REBISEL $rebiselStyle${material.isEmpty ? '' : ' $material'}';
+    } else if (isBisel) {
+      primaryService = material == 'POLY'
+          ? (style == '3 PIEZAS' ? 'BISEL 3 PIEZAS POLY' : 'BISEL POLY $style')
+          : 'BISEL $style${material.isEmpty ? '' : ' $material'}';
+    } else if (isTallado) {
+      final hasBlueRay =
+          identifiedInfo.contains('BLUE RAY') ||
+          identifiedInfo.contains('BLUERAY');
+      final hasPolarized = identifiedInfo.contains('POLARIZ');
+      if (hasPoly && hasBlueRay) {
+        primaryService = 'TALLADO POLY BLUE RAY';
+      } else if (hasBlueRay || hasPolarized) {
+        primaryService = 'TALLADO BLUE RAY/POLARIZADO';
+      } else if (hasPoly) {
+        primaryService = 'TALLADO POLY';
+      } else if (hasCr39 || hasHiIndex) {
+        primaryService = 'TALLADO CR-39/HI INDEX';
+      } else {
+        primaryService = 'TALLADO';
+      }
+    }
+
+    final services = <String>[
+      if (primaryService != null) primaryService,
+      ...standaloneServices,
+    ];
+    return services.isEmpty ? '-' : services.join(', ');
   }
 
   int _estimateRowMaxLines(
@@ -1829,6 +1937,11 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           _columnValueText(panel, row, 'DESCRIPCION'),
           widthFor('DESCRIPCION'),
         ),
+        if (_showServiceColumn)
+          _estimateCellLines(
+            _columnValueText(panel, row, 'SERVICIO'),
+            widthFor('SERVICIO'),
+          ),
         _estimateCellLines(
           _columnValueText(panel, row, 'FLUJO'),
           widthFor('FLUJO'),
@@ -2623,7 +2736,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
 
   bool _isCambioMermaAuthorizationRole(String roleCodeRaw) {
     final role = roleCodeRaw.trim().toUpperCase();
-    return role == 'ANALISTA_INV' || role == 'INVJEF';
+    return role == 'ANALISTA_INV' || role == 'INVJEF' || role == 'SUPDEINV';
   }
 
   Widget _dateChip({
@@ -3983,13 +4096,16 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           margin: pw.EdgeInsets.all(0.8 * PdfPageFormat.mm),
           build: (context) => pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: buildTicketOrdsLegacySection(
-              ords: [ord],
-              widthMm: _legacyEtiquetaWidthMm,
-              baseFontSize: 6.6,
-              smallFontSize: 4.8,
-              showSectionTitle: false,
-            ),
+            children: [
+              pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
+              ...buildTicketOrdsLegacySection(
+                ords: [ord],
+                widthMm: _legacyEtiquetaWidthMm,
+                baseFontSize: 6.6,
+                smallFontSize: 4.8,
+                showSectionTitle: false,
+              ),
+            ],
           ),
         ),
       );
@@ -6333,10 +6449,19 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                 tipoOrdParaColaborador.contains('BISEL'))
         ? 'BISELADO'
         : 'TALLER';
+    final sucOrdNormalizada = sucOrd.trim().toUpperCase();
+    final esMermaCordobaEnVeracruz =
+        isIncidenciaMermaFlow &&
+        const {'DF04', 'DF14', 'DF24'}.contains(sucOrdNormalizada) &&
+        laboratorioDescripcion.contains('MAQUIL') &&
+        laboratorioDescripcion.contains('VERACRUZ');
     final sucColaborador =
         laboratorioParaColaborador?.labSuc.trim().isNotEmpty == true
         ? laboratorioParaColaborador!.labSuc.trim()
         : sucOrd;
+    final sucColaboradorAdicional = esMermaCordobaEnVeracruz
+        ? sucOrdNormalizada
+        : null;
     final panelRoleForMerma = (panel?.roleCode ?? '').trim().toUpperCase();
     final canChangeMermaCollaborator =
         mode == _OrdCambioMermaMode.merma &&
@@ -6350,6 +6475,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         }.contains(panelRoleForMerma);
     List<OrdenTrabajoColaboradorOption> mermaColaboradores =
         const <OrdenTrabajoColaboradorOption>[];
+    List<OrdenTrabajoColaboradorOption> mermaAnalistas =
+        const <OrdenTrabajoColaboradorOption>[];
     List<OrdenTrabajoColaboradorOption> mermaCajeros =
         const <OrdenTrabajoColaboradorOption>[];
     String? selectedMermaCajero;
@@ -6360,12 +6487,39 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         mermaCajeros = const <OrdenTrabajoColaboradorOption>[];
       }
     }
+    if (canChangeMermaCollaborator) {
+      try {
+        mermaAnalistas = await api.fetchMermaAnalistaColaboradores();
+      } catch (_) {
+        mermaAnalistas = const <OrdenTrabajoColaboradorOption>[];
+      }
+    }
     if (canChangeMermaCollaborator && sucColaborador.isNotEmpty) {
       try {
-        mermaColaboradores = await api.fetchAsignarColaboradores(
+        final colaboradoresLaboratorio = await api.fetchAsignarColaboradores(
           sucColaborador,
           depto: deptoColaborador,
         );
+        final colaboradoresPorId = <String, OrdenTrabajoColaboradorOption>{
+          for (final item in colaboradoresLaboratorio) item.idopv: item,
+        };
+        if (sucColaboradorAdicional != null &&
+            sucColaboradorAdicional != sucColaborador) {
+          for (final deptoCordoba in const ['TALLER', 'BISELADO']) {
+            try {
+              final colaboradoresCordoba = await api.fetchAsignarColaboradores(
+                sucColaboradorAdicional,
+                depto: deptoCordoba,
+              );
+              for (final item in colaboradoresCordoba) {
+                colaboradoresPorId.putIfAbsent(item.idopv, () => item);
+              }
+            } catch (_) {
+              // Conserva las listas cargadas si falla un departamento de Córdoba.
+            }
+          }
+        }
+        mermaColaboradores = colaboradoresPorId.values.toList(growable: false);
       } catch (_) {
         mermaColaboradores = const <OrdenTrabajoColaboradorOption>[];
       }
@@ -6377,6 +6531,16 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         )
         ? _textOf(original['ASIGN'])
         : null;
+    String? selectedMermaAnalista =
+        mermaAnalistas.any((item) => item.idopv == _textOf(original['ASIGN']))
+        ? _textOf(original['ASIGN'])
+        : null;
+    final motivoCtrl = TextEditingController();
+    bool isAnalistaCapturaIncorrectaMotive(int? motr) =>
+        mode == _OrdCambioMermaMode.merma &&
+        (motr == 21 ||
+            motivoCtrl.text.trim().toUpperCase() ==
+                'TRABAJO MAL CAPTURADO POR ANALISTA');
     final tipoOrd = _textOf(draft['TIPO'], fallback: _textOf(header['TIPO']));
     final ctdOriginal = _toNum(original['CTD']) ?? _toNum(header['CTD']) ?? 0;
     final pvtaOriginal = _toNum(original['PVTAT_BASE']) ?? 0;
@@ -6413,7 +6577,6 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           ? draftDes
           : (sameArtAsOriginal ? desOriginal : ''),
     );
-    final motivoCtrl = TextEditingController();
     final docDifCtrl = TextEditingController(text: _textOf(draft['DOCDIF']));
 
     final initialMotrRaw = _parseIntLike(
@@ -6541,6 +6704,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           final canAuthorizeCambioMerma =
               _isAdmin || isCambioMermaAuthorizationRole;
           final isMermaCashierMotive = requiresMermaCashier(selectedMotr);
+          final isMermaAnalistaCapturaIncorrecta =
+              isAnalistaCapturaIncorrectaMotive(selectedMotr);
           final laboratoriosByTipo = _laboratoriosDetallePorTipo(
             laboratoriosPanel,
             tipoOrd,
@@ -7014,16 +7179,25 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                           const SizedBox(height: 10),
                           if (canChangeMermaCollaborator &&
                               !isMermaCashierMotive &&
+                              !isMermaAnalistaCapturaIncorrecta &&
                               mermaColaboradores.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: SizedBox(
                                 width: 518,
                                 child: DropdownButtonFormField<String>(
-                                  initialValue: selectedMermaCollaborator,
+                                  initialValue:
+                                      mermaColaboradores.any(
+                                        (item) =>
+                                            item.idopv ==
+                                            selectedMermaCollaborator,
+                                      )
+                                      ? selectedMermaCollaborator
+                                      : null,
                                   isExpanded: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Cambio de colaborador',
+                                    labelText:
+                                        'Cambio de colaborador responsable',
                                     border: OutlineInputBorder(),
                                     isDense: true,
                                   ),
@@ -7293,7 +7467,19 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
-                                      onChanged: (_) => dirty = true,
+                                      onChanged: (_) => setDialogState(() {
+                                        dirty = true;
+                                        if (isAnalistaCapturaIncorrectaMotive(
+                                              selectedMotr,
+                                            ) &&
+                                            !mermaAnalistas.any(
+                                              (item) =>
+                                                  item.idopv ==
+                                                  selectedMermaAnalista,
+                                            )) {
+                                          selectedMermaAnalista = null;
+                                        }
+                                      }),
                                     )
                                   : DropdownButtonFormField<int>(
                                       initialValue: selectedMotrValue,
@@ -7333,6 +7519,16 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                                                 )) {
                                                   selectedMermaCajero = null;
                                                 }
+                                                if (isAnalistaCapturaIncorrectaMotive(
+                                                      value,
+                                                    ) &&
+                                                    !mermaAnalistas.any(
+                                                      (item) =>
+                                                          item.idopv ==
+                                                          selectedMermaAnalista,
+                                                    )) {
+                                                  selectedMermaAnalista = null;
+                                                }
                                                 dirty = true;
                                               });
                                             }
@@ -7340,6 +7536,60 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                                     ),
                             ),
                           ),
+                          if (canChangeMermaCollaborator &&
+                              isMermaAnalistaCapturaIncorrecta &&
+                              mermaAnalistas.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: SizedBox(
+                                width: 510,
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('merma-analista-$iord'),
+                                  initialValue:
+                                      mermaAnalistas.any(
+                                        (item) =>
+                                            item.idopv == selectedMermaAnalista,
+                                      )
+                                      ? selectedMermaAnalista
+                                      : null,
+                                  isExpanded: true,
+                                  hint: const Text('Seleccionar colaborador'),
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Colaborador responsable de captura',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: mermaAnalistas
+                                      .map(
+                                        (item) => DropdownMenuItem<String>(
+                                          value: item.idopv,
+                                          child: Text(
+                                            '${item.sucNombre.trim().isEmpty ? item.suc : item.sucNombre} — ${item.label} — ${item.depto}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(growable: false),
+                                  onChanged: canEditBaseFields
+                                      ? (value) => setDialogState(() {
+                                          selectedMermaAnalista = value;
+                                          dirty = true;
+                                        })
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          if (canChangeMermaCollaborator &&
+                              isMermaAnalistaCapturaIncorrecta &&
+                              mermaAnalistas.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                'No hay colaboradores permitidos activos para este motivo.',
+                              ),
+                            ),
                           if (isMermaCashierMotive)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -7463,6 +7713,15 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                             _showError('Selecciona el cajero responsable.');
                             return;
                           }
+                          if (isMermaAnalistaCapturaIncorrecta &&
+                              !mermaAnalistas.any(
+                                (item) => item.idopv == selectedMermaAnalista,
+                              )) {
+                            _showError(
+                              'Para este motivo selecciona un colaborador de la lista permitida.',
+                            );
+                            return;
+                          }
                           if (motivoOptions.isNotEmpty &&
                               selectedMotr == null) {
                             _showError(
@@ -7584,6 +7843,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                                   labor: _parseLaboratorioId(selectedLabor),
                                   asign: isMermaCashierMotive
                                       ? selectedMermaCajero
+                                      : isMermaAnalistaCapturaIncorrecta
+                                      ? selectedMermaAnalista
                                       : selectedMermaCollaborator,
                                   cajero: isMermaCashierMotive
                                       ? selectedMermaCajero
@@ -8672,6 +8933,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         .toUpperCase();
     final suc = (payload['suc'] ?? '').toString().trim();
     final isAdmin = roleId == 1 || username == 'ADMIN';
+    final roleCode = await _resolveRoleCode(roleId);
+    final isSupervisorInventarios = roleCode == 'SUPDEINV';
 
     if (!mounted) return;
     final currentFilter = ref.read(_filterProvider);
@@ -8679,10 +8942,11 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         !widget.isReportesTaller &&
         widget.panelMode == OrdenesTrabajoPanelMode.operativo &&
         (currentFilter.iord ?? '').trim().isNotEmpty &&
-        await _isInventoryReviewerRole(roleId);
+        <String>{'INVJEF', 'ANALISTA_INV', 'SUPDEINV'}.contains(roleCode);
     if (!mounted) return;
     final initializedFilter = currentFilter.copyWith(
       iord: shouldClearInventoryIord ? null : currentFilter.iord,
+      suc: isSupervisorInventarios ? null : currentFilter.suc,
       panelMode: widget.panelMode,
       reportMode: widget.isReportesTaller,
       deferResults: _requiresManualFilterBeforeResults,
@@ -8704,8 +8968,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     unawaited(_loadSucursalOptions());
   }
 
-  Future<bool> _isInventoryReviewerRole(int roleId) async {
-    if (roleId <= 0) return false;
+  Future<String?> _resolveRoleCode(int roleId) async {
+    if (roleId <= 0) return null;
     try {
       final response = await ref.read(dioProvider).get('/access/roles');
       final payload = response.data;
@@ -8722,13 +8986,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             .toString()
             .trim()
             .toUpperCase();
-        return roleCode == 'INVJEF' || roleCode == 'ANALISTA_INV';
+        return roleCode;
       }
     } catch (_) {
       // La limpieza del filtro es una protección secundaria; no debe impedir
       // la apertura del panel si el catálogo de roles no está disponible.
     }
-    return false;
+    return null;
   }
 
   Map<String, dynamic> _decodeJwt(String token) {

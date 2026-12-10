@@ -17,6 +17,7 @@ import 'package:printing/printing.dart';
 import '../../../../../core/auth/auth_controller.dart';
 import '../../../../../core/storage.dart';
 import '../../domain/transferencia_models.dart';
+import '../../domain/transferencias_role_policy.dart';
 import '../../providers/transferencia_provider.dart';
 
 class TransferenciaDetailPage extends ConsumerStatefulWidget {
@@ -136,7 +137,9 @@ class _TransferenciaDetailBodyState
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final item = widget.item;
-    final isJefeInventarios = auth.roleId == 2;
+    final isJefeInventarios = isTransferenciasInventoryChief(auth);
+    final isComprasReabastoUser =
+        isComprasReabastoTransferenciasUser(auth);
     final isSucursalSolicita =
         (auth.suc ?? '').trim().toUpperCase() ==
         item.sucEnt.trim().toUpperCase();
@@ -196,13 +199,15 @@ class _TransferenciaDetailBodyState
           ),
           const SizedBox(height: 10),
         ],
-        if (!widget.reportMode) ...[
+        if (!widget.reportMode &&
+            (!isComprasReabastoUser || item.estatus == 'BORRADOR')) ...[
           _ActionBar(
             item: item,
             isSucursalSolicita: isSucursalSolicita,
             isSucursalSurtidora: isSucursalSurtidora,
             isJefeInventarios: isJefeInventarios,
             isEncargadoSucursal: auth.roleId == 13008,
+            isComprasReabastoUser: isComprasReabastoUser,
             reportMode: widget.reportMode,
           ),
           if (showReviewFilters) ...[
@@ -229,6 +234,7 @@ class _TransferenciaDetailBodyState
           isSucursalSolicita: isSucursalSolicita,
           isJefeInventarios: isJefeInventarios,
           isSucursalSurtidora: isSucursalSurtidora,
+          isComprasReabastoUser: isComprasReabastoUser,
           reportMode: widget.reportMode,
         ),
       ],
@@ -759,6 +765,7 @@ class _ActionBar extends ConsumerWidget {
     required this.isSucursalSurtidora,
     required this.isJefeInventarios,
     required this.isEncargadoSucursal,
+    this.isComprasReabastoUser = false,
     this.reportMode = false,
   });
 
@@ -767,6 +774,7 @@ class _ActionBar extends ConsumerWidget {
   final bool isSucursalSurtidora;
   final bool isJefeInventarios;
   final bool isEncargadoSucursal;
+  final bool isComprasReabastoUser;
   final bool reportMode;
 
   @override
@@ -1248,6 +1256,7 @@ class _DetalleTable extends ConsumerWidget {
     required this.isSucursalSolicita,
     required this.isJefeInventarios,
     required this.isSucursalSurtidora,
+    this.isComprasReabastoUser = false,
     required this.reportMode,
   });
 
@@ -1256,6 +1265,7 @@ class _DetalleTable extends ConsumerWidget {
   final bool isSucursalSolicita;
   final bool isJefeInventarios;
   final bool isSucursalSurtidora;
+  final bool isComprasReabastoUser;
   final bool reportMode;
 
   @override
@@ -1446,7 +1456,9 @@ class _DetalleTable extends ConsumerWidget {
                 ),
               if (canManageReportIncidence)
                 _col('Acciones', width: 96)
-              else if (!showReportLayout && !showSurtidorLayout)
+              else if (!showReportLayout &&
+                  !showSurtidorLayout &&
+                  !isComprasReabastoUser)
                 showReceptionReviewLayout
                     ? _col('Acciones', width: 96)
                     : _col(
@@ -1582,7 +1594,9 @@ class _DetalleTable extends ConsumerWidget {
                     ),
                   if (canManageReportIncidence)
                     DataCell(_actionsCell(context, ref, row))
-                  else if (!showReportLayout && !showSurtidorLayout)
+                  else if (!showReportLayout &&
+                      !showSurtidorLayout &&
+                      !isComprasReabastoUser)
                     DataCell(_actionsCell(context, ref, row)),
                 ],
               );

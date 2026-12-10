@@ -92,8 +92,15 @@ class _ColaboradoresTallerPageState
     apelp.text = apellidos.isEmpty ? '' : apellidos.first;
     apelM.text = apellidos.length > 1 ? apellidos.sublist(1).join(' ') : '';
     String? suc = colaborador?.suc;
-    String departamento = colaborador?.departamento.toUpperCase() == 'BISELADO'
-        ? 'BISELADO'
+    final departamentoActual = colaborador?.departamento.trim().toUpperCase();
+    String departamento =
+        const {
+          'TALLER',
+          'BISELADO',
+          'CONTROL DE CALIDAD',
+          'ANALISTA DE TALLER',
+        }.contains(departamentoActual)
+        ? departamentoActual!
         : 'TALLER';
     final editando = colaborador != null;
     final ok = await showDialog<bool>(
@@ -127,6 +134,14 @@ class _ColaboradoresTallerPageState
                       DropdownMenuItem(
                         value: 'BISELADO',
                         child: Text('BISELADO'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'CONTROL DE CALIDAD',
+                        child: Text('CONTROL DE CALIDAD'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'ANALISTA DE TALLER',
+                        child: Text('ANALISTA DE TALLER'),
                       ),
                     ],
                     onChanged: (value) => departamento = value ?? 'TALLER',
@@ -209,9 +224,7 @@ class _ColaboradoresTallerPageState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               apiErrorMessage(
@@ -526,6 +539,14 @@ class _ColaboradoresTallerPageState
                 ),
                 DropdownMenuItem(value: 'TALLER', child: Text('TALLER')),
                 DropdownMenuItem(value: 'BISELADO', child: Text('BISELADO')),
+                DropdownMenuItem(
+                  value: 'CONTROL DE CALIDAD',
+                  child: Text('CONTROL DE CALIDAD'),
+                ),
+                DropdownMenuItem(
+                  value: 'ANALISTA DE TALLER',
+                  child: Text('ANALISTA DE TALLER'),
+                ),
               ],
               onChanged: (value) =>
                   setState(() => _departamentoPendiente = value),

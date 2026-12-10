@@ -70,8 +70,8 @@ List<pw.Widget> buildTicketOrdsLegacySection({
       final ordTipo = (ord.tipo ?? '').trim();
       final clientNumber = (ord.clientNumber ?? '').trim();
       final clientName = (ord.clientName ?? '').trim();
-      final fcns = (ord.fcns ?? '').trim();
-      final deliveryDate = (ord.deliveryDate ?? '').trim();
+      final fcns = _formatLabelDate(ord.fcns);
+      final deliveryDate = _formatLabelDate(ord.deliveryDate);
       final deliveryTime = _formatDeliveryTime(ord.deliveryTime);
       final comment = (ord.comment ?? '').trim();
       final qrData = _sanitizeQrData(ord.ord);
@@ -85,8 +85,8 @@ List<pw.Widget> buildTicketOrdsLegacySection({
               if (qrData.isNotEmpty)
                 pw.Container(
                   margin: pw.EdgeInsets.only(
-                    left: _mmToPt(1.8),
-                    right: _mmToPt(3.2),
+                    left: _mmToPt(3.6),
+                    right: _mmToPt(1.4),
                   ),
                   width: qrSide,
                   height: qrSide,
@@ -112,7 +112,6 @@ List<pw.Widget> buildTicketOrdsLegacySection({
                       pw.Text(
                         ordDesc,
                         style: pw.TextStyle(fontSize: baseFontSize - 0.2),
-                        maxLines: 1,
                       ),
                     if (ordTipo.isNotEmpty)
                       pw.Text(
@@ -183,8 +182,35 @@ String _formatDeliveryTime(String? value) {
   final hour24 = period == null
       ? hour
       : (hour % 12) + (period == 'PM' ? 12 : 0);
+  final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
   final amPm = hour24 >= 12 ? 'PM' : 'AM';
-  return '${hour24.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $amPm';
+  return '$hour12:${minute.toString().padLeft(2, '0')} $amPm';
+}
+
+String _formatLabelDate(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '';
+
+  final parsed = DateTime.tryParse(text);
+  if (parsed != null) {
+    final day = parsed.day.toString().padLeft(2, '0');
+    final month = parsed.month.toString().padLeft(2, '0');
+    return '$day/$month/${parsed.year.toString().padLeft(4, '0')}';
+  }
+
+  final dayFirst = RegExp(
+    r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$',
+  ).firstMatch(text);
+  if (dayFirst != null) {
+    final day = int.tryParse(dayFirst.group(1)!);
+    final month = int.tryParse(dayFirst.group(2)!);
+    final year = dayFirst.group(3)!;
+    if (day != null && day <= 31 && month != null && month <= 12) {
+      return '${day.toString().padLeft(2, '0')}/${month.toString().padLeft(2, '0')}/$year';
+    }
+  }
+
+  return text;
 }
 
 int _legacyJobSortWeight(String? value) {
@@ -381,7 +407,7 @@ pw.Widget _buildCommentBox({
     padding: const pw.EdgeInsets.only(top: 0.4),
     child: pw.Container(
       width: double.infinity,
-      height: _mmToPt(10),
+      height: _mmToPt(7.5),
       padding: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 0.6),
       child: pw.Text(
         'COMENTARIO: $content',

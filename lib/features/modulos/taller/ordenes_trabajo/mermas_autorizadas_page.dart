@@ -108,7 +108,8 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
         break;
       }
       if (mounted) {
-        setState(() => _isInventoryChief = roleCode == 'INVJEF');
+        setState(() => _isInventoryChief =
+            roleCode == 'INVJEF' || roleCode == 'SUPDEINV');
       }
     } catch (_) {
       // Si el catálogo de roles no está disponible, se conserva la vista previa.

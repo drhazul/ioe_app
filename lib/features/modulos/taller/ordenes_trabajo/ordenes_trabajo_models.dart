@@ -713,6 +713,7 @@ class OrdenTrabajoColaboradorOption {
     required this.suc,
     this.depto = '',
     this.sucNombre = '',
+    this.estatus = '',
   });
 
   final String idopv;
@@ -723,27 +724,38 @@ class OrdenTrabajoColaboradorOption {
   final String suc;
   final String depto;
   final String sucNombre;
+  final String estatus;
 
   factory OrdenTrabajoColaboradorOption.fromJson(Map<String, dynamic> json) {
-    final nomb = _toText(json['nomb']) ?? '';
-    final apelp = _toText(json['apelp']) ?? '';
-    final apelm = _toText(json['apelm']) ?? '';
+    Object? value(String key) {
+      for (final entry in json.entries) {
+        if (entry.key.toUpperCase() == key.toUpperCase()) {
+          return entry.value;
+        }
+      }
+      return null;
+    }
+
+    final nomb = _toText(value('nomb')) ?? '';
+    final apelp = _toText(value('apelp')) ?? '';
+    final apelm = _toText(value('apelm')) ?? '';
     final fallbackLabel = [
       nomb,
       apelp,
       apelm,
     ].where((item) => item.isNotEmpty).join(' ').trim();
     return OrdenTrabajoColaboradorOption(
-      idopv: _toText(json['idopv']) ?? '',
+      idopv: _toText(value('idopv')) ?? '',
       label:
-          _toText(json['label']) ??
+          _toText(value('label')) ??
           (fallbackLabel.isEmpty ? '-' : fallbackLabel),
       nomb: nomb,
       apelp: apelp,
       apelm: apelm,
-      suc: _toText(json['suc']) ?? '',
-      depto: _toText(json['depto']) ?? '',
-      sucNombre: _toText(json['sucNombre']) ?? '',
+      suc: _toText(value('suc')) ?? '',
+      depto: _toText(value('depto')) ?? '',
+      sucNombre: _toText(value('sucNombre')) ?? '',
+      estatus: _toText(value('estatus')) ?? '',
     );
   }
 }

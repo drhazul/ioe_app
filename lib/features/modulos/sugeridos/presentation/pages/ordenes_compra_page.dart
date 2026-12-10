@@ -1,8 +1,14 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart' as zip;
+import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/api_error.dart';
 import '../../../../../core/auth/auth_controller.dart';
+import '../../../../../core/excel_exporter.dart';
 import '../../domain/sugeridos_models.dart';
 import '../../providers/sugeridos_provider.dart';
 import '../widgets/orden_compra_detalle_dialog.dart';
@@ -24,6 +30,7 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
   String _fecha = '';
   int _page = 1;
   bool _consulted = false;
+  bool _exportingExcel = false;
   static const int _limit = 30;
 
   @override
@@ -63,6 +70,19 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
       appBar: AppBar(
         title: const Text('Ordenes de compra'),
         actions: [
+          IconButton(
+            tooltip: _exportingExcel
+                ? 'Descargando Excel...'
+                : 'Descargar Excel',
+            onPressed: _consulted && !_exportingExcel ? _exportExcel : null,
+            icon: _exportingExcel
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download),
+          ),
           IconButton(
             tooltip: 'Nueva orden de compra',
             onPressed: _openNuevaOrden,
@@ -182,6 +202,152 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
   void _changePage(int page) {
     if (page < 1 || page == _page) return;
     setState(() => _page = page);
+  }
+
+  Future<void> _exportExcel() async {
+    if (!_consulted || _exportingExcel) return;
+    setState(() => _exportingExcel = true);
+    try {
+      final roleId = ref.read(
+        authControllerProvider.select((auth) => auth.roleId),
+      );
+      final estatus = (roleId == 2 || roleId == 9005) && _estatus == 'PARCIAL'
+          ? ''
+          : _estatus;
+      final api = ref.read(sugeridosApiProvider);
+      final rows = <SugeridoOrdenModel>[];
+      var page = 1;
+      var total = 0;
+      do {
+        final result = await api.fetch(
+          page: page,
+          limit: 200,
+          search: _doc,
+          suc: _suc,
+          estatus: estatus,
+          prov: _prov,
+          from: _fecha,
+          to: _fecha,
+        );
+        total = result.total;
+        rows.addAll(result.items);
+        if (result.items.isEmpty) break;
+        page += 1;
+      } while (rows.length < total);
+
+      if (!mounted) return;
+      if (rows.isEmpty) {
+        _snack('Sin datos para exportar con los filtros aplicados.');
+        return;
+      }
+
+      final workbook = xls.Excel.createExcel();
+      final sheet = workbook['ORDENES DE COMPRA'];
+      const columnCount = 7;
+      final headerStyle = xls.CellStyle(
+        backgroundColorHex: xls.ExcelColor.fromHexString('FFD9EAF7'),
+        bold: true,
+      );
+      sheet.appendRow(
+        const [
+          'O.C.',
+          'Sucursal',
+          'Proveedor',
+          'Estatus',
+          'Fecha',
+          'Art',
+          'Importe',
+        ].map(_excelValue).toList(growable: false),
+      );
+      for (var column = 0; column < columnCount; column += 1) {
+        sheet
+                .cell(
+                  xls.CellIndex.indexByColumnRow(
+                    columnIndex: column,
+                    rowIndex: 0,
+                  ),
+                )
+                .cellStyle =
+            headerStyle;
+      }
+      for (var index = 0; index < rows.length; index += 1) {
+        final order = rows[index];
+        sheet.appendRow(
+          [
+            order.nped,
+            order.suc,
+            order.alias ?? '${order.nprov}',
+            order.estatus,
+            _date(order.fcnp),
+            order.nart,
+            order.impp,
+          ].map(_excelValue).toList(growable: false),
+        );
+      }
+      if (workbook.tables.containsKey('Sheet1')) {
+        workbook.delete('Sheet1');
+      }
+      workbook.setDefaultSheet('ORDENES DE COMPRA');
+      final encoded = workbook.encode();
+      if (encoded == null || encoded.isEmpty) {
+        _snack('No se pudo generar el archivo Excel.');
+        return;
+      }
+      final archive = zip.ZipDecoder().decodeBytes(encoded);
+      zip.ArchiveFile? worksheet;
+      for (final file in archive.files) {
+        if (RegExp(r'^xl/worksheets/sheet\d+\.xml$').hasMatch(file.name)) {
+          worksheet = file;
+          break;
+        }
+      }
+      if (worksheet == null) {
+        _snack('No se pudieron agregar los filtros al Excel.');
+        return;
+      }
+      final worksheetXml = utf8.decode(worksheet.content as List<int>);
+      final sheetDataEnd = RegExp(r'</sheetData\s*>');
+      if (!sheetDataEnd.hasMatch(worksheetXml)) {
+        _snack('No se pudieron agregar los filtros al Excel.');
+        return;
+      }
+      final filteredWorksheetXml = worksheetXml.replaceFirstMapped(
+        sheetDataEnd,
+        (match) =>
+            '${match.group(0)}<autoFilter ref="A1:G${rows.length + 1}"/>',
+      );
+      final filteredWorksheetBytes = utf8.encode(filteredWorksheetXml);
+      archive.addFile(
+        zip.ArchiveFile(
+          worksheet.name,
+          filteredWorksheetBytes.length,
+          filteredWorksheetBytes,
+        ),
+      );
+      final filteredWorkbook = zip.ZipEncoder().encode(archive);
+      if (filteredWorkbook == null || filteredWorkbook.isEmpty) {
+        _snack('No se pudo generar el archivo Excel.');
+        return;
+      }
+      final now = DateTime.now();
+      final filename =
+          'Ordenes_compra_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.millisecondsSinceEpoch}.xlsx';
+      final saved = await getExcelExporter().save(
+        Uint8List.fromList(filteredWorkbook),
+        filename,
+      );
+      if (mounted) {
+        _snack(
+          saved
+              ? 'Excel descargado con ${rows.length} ordenes.'
+              : 'Descarga de Excel cancelada.',
+        );
+      }
+    } catch (e) {
+      if (mounted) _snack('No se pudo exportar a Excel: $e');
+    } finally {
+      if (mounted) setState(() => _exportingExcel = false);
+    }
   }
 
   Future<void> _openDetalle(String nped) async {
@@ -1270,3 +1436,12 @@ String _num(double value) {
 }
 
 String _money(double value) => '\$${value.toStringAsFixed(2)}';
+
+xls.CellValue _excelValue(dynamic value) {
+  if (value == null) return xls.TextCellValue('');
+  if (value is int) return xls.IntCellValue(value);
+  if (value is double) return xls.DoubleCellValue(value);
+  if (value is num) return xls.DoubleCellValue(value.toDouble());
+  if (value is bool) return xls.BoolCellValue(value);
+  return xls.TextCellValue(value.toString());
+}

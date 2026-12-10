@@ -232,3 +232,5 @@ Excepción autorizada por titular: operación documental de API Quadrum deja de 
 ## Flutter Web en Coolify — 2026-10-15
 
 El release web se construye junto con `ioe-api` en la imagen conjunta de Coolify. El build productivo genera `API_BASE_URL_WEB=/api`; Nginx reenvía `/api/` a `erp-api:3001`. Front no se conecta directamente a SQL. API accede a IOELOCAL por red Docker privada; FEDERADA mantiene instancia y acceso independientes. No cambiar `.40:1433`, mounts de almacenamiento, ni puerto de app como parte de un cambio de base. El fallback móvil `192.168.10.234:3001` sigue separado de la configuración Web y no cambia con este rebuild. Fuente y compuertas: `ioe-api/deploy/coolify/README.md`.
+- Reportes de Taller (`DAT_JAO_REP`, `JEF_TALLER`, `Otros > Merma`): la grilla y Excel muestran el `COSTO_SERVICIO` calculado por API con `CTOP` del artículo de servicio facturado, no con `PVTA` del artículo mermado.
+- Reportes de Taller (`DAT_JAO_REP`): muestra `SERVICIO` calculado por API desde el cobro y material de la ORD, también en Excel; usa `-` cuando no hay servicio identificable.

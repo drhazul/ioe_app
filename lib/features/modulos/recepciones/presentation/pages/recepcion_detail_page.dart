@@ -68,8 +68,12 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   void initState() {
     super.initState();
     final roleId = ref.read(authControllerProvider).roleId;
+    final roleCode = (ref.read(authControllerProvider).roleCode ?? '')
+        .trim()
+        .toUpperCase();
     _isBranchManager = roleId == _branchManagerRoleId;
-    _isInventoryChief = roleId == _inventoryChiefRoleId;
+    _isInventoryChief =
+        roleId == _inventoryChiefRoleId || roleCode == 'SUPDEINV';
     _isInventoryReviewer =
         _isInventoryChief || roleId == _inventoryAnalystRoleId;
     _load();

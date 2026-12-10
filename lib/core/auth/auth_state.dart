@@ -5,6 +5,8 @@ class AuthState {
   final String? username;
   final String? suc;
   final int? roleId;
+  final String? roleCode;
+  final String? roleName;
   final bool mustChangePassword;
 
   const AuthState({
@@ -14,6 +16,8 @@ class AuthState {
     required this.username,
     required this.suc,
     required this.roleId,
+    required this.roleCode,
+    required this.roleName,
     required this.mustChangePassword,
   });
 
@@ -24,6 +28,8 @@ class AuthState {
         username: null,
         suc: null,
         roleId: null,
+        roleCode: null,
+        roleName: null,
         mustChangePassword: false,
       );
 
@@ -34,6 +40,8 @@ class AuthState {
     String? username,
     String? suc,
     int? roleId,
+    String? roleCode,
+    String? roleName,
     bool? mustChangePassword,
   }) =>
       AuthState(
@@ -43,6 +51,8 @@ class AuthState {
         username: username ?? this.username,
         suc: suc ?? this.suc,
         roleId: roleId ?? this.roleId,
+        roleCode: roleCode ?? this.roleCode,
+        roleName: roleName ?? this.roleName,
         mustChangePassword: mustChangePassword ?? this.mustChangePassword,
       );
 }

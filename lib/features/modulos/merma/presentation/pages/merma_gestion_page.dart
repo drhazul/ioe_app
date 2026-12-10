@@ -39,11 +39,16 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
       roleId: roleId,
       username: username,
     );
-    final isInventarios = _isInventariosReviewer(roleName);
+    final isSupervisorInventarios = _isSupervisorInventariosRole(roleName);
+    final isInventarios =
+        isSupervisorInventarios || _isInventariosReviewer(roleName);
     final canGestionActions = isAdmin || isInventarios;
     final isEncargadoSucursal = !isAdmin && _isEncargadoSucursalRole(roleName);
     final isEncargadoMerma = !isAdmin && _isEncargadoMerma(roleName);
-    final canCreateNewFile = isAdmin || _isEncargadoSucursalRole(roleName);
+    final canCreateNewFile =
+        isAdmin ||
+        isSupervisorInventarios ||
+        _isEncargadoSucursalRole(roleName);
     final loggedSuc = _normalizeSuc(auth.suc);
     final selectedFilterSuc = _normalizeSuc(_selectedSucursalFilter);
     final effectiveSuc = isInventarios
@@ -169,7 +174,10 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
       roleId: roleId,
       username: username,
     );
-    final canGestionActions = isAdmin || _isInventariosReviewer(roleName);
+    final canGestionActions =
+        isAdmin ||
+        _isSupervisorInventariosRole(roleName) ||
+        _isInventariosReviewer(roleName);
     if (selected == null || selected.trim().isEmpty) {
       return Center(
         child: Column(
@@ -412,6 +420,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
     List<MermaGestionCabeceraModel> cabeceras,
     String roleName,
   ) {
+    if (_isSupervisorInventariosRole(roleName)) {
+      return cabeceras
+          .where((row) => row.estats.trim().toUpperCase() != 'CONTABILIZADO')
+          .toList();
+    }
     if (_isEncargadoMerma(roleName)) {
       // Encargado de sucursal/merma no debe ver documentos pendientes.
       // Mantener visibles abiertos/revisión/contabilizados como en gestión.
@@ -468,6 +481,7 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
   }
 
   bool _isInventariosReviewer(String roleName) {
+    if (_isSupervisorInventariosRole(roleName)) return true;
     final role = roleName.trim().toUpperCase();
     if (role.isEmpty) return false;
     final isJefeInventarios =
@@ -477,6 +491,12 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
         role.contains('ANALISTA') &&
         (role.contains('INVENTARIOS') || role.contains('INVENTARIO'));
     return isJefeInventarios || isAnalistaInventarios;
+  }
+
+  bool _isSupervisorInventariosRole(String roleName) {
+    final role = roleName.trim().toUpperCase();
+    return role.contains('SUPERVISOR') &&
+        (role.contains('INVENTARIOS') || role.contains('INVENTARIO'));
   }
 
   bool _isEncargadoSucursalRole(String roleName) {
@@ -495,8 +515,12 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
       roleId: roleId,
       username: username,
     );
+    final canCreateForSelectedSucursal =
+        isAdmin || _isSupervisorInventariosRole(roleName);
     final suc =
-        _normalizeSuc(isAdmin ? _selectedSucursalFilter : auth.suc) ??
+        _normalizeSuc(
+          canCreateForSelectedSucursal ? _selectedSucursalFilter : auth.suc,
+        ) ??
         _normalizeSuc(auth.suc);
     if (suc == null) {
       ScaffoldMessenger.of(context).showSnackBar(
