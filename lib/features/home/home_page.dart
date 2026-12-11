@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth/auth_controller.dart';
 import 'package:go_router/go_router.dart';
@@ -426,6 +426,7 @@ class _ModuleRow extends StatelessWidget {
       'PV_ENTREGA_CG': '/entrega-cajas',
       'PV_CAJAS': '/punto-de-venta',
       'PV_PROMO_GES': '/promociones',
+      'MOD_VENTAS': '/modulos/ventas',
       'DAT_CONS_CTAS': '/consulta-cuentas',
       'DAT_MA_PROV': '/proveedores',
       'SYS_DAT_MAE': '/masterdata',

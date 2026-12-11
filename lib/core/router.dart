@@ -1,7 +1,7 @@
 import 'env.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -116,6 +116,14 @@ import '../features/modulos/recepciones/presentation/pages/recepcion_detail_page
 import '../features/modulos/devoluciones_proveedor/presentation/pages/devoluciones_proveedor_page.dart';
 import '../features/modulos/devoluciones_proveedor/presentation/pages/devolucion_proveedor_detail_page.dart';
 import '../features/modulos/faltantes_sobrantes/fys_report_page.dart';
+import '../features/modulos/ventas/ventas_page.dart';
+import '../features/modulos/ventas/ventas_clientes_page.dart';
+import '../features/modulos/ventas/ventas_cliente_analisis_page.dart';
+import '../features/modulos/ventas/ventas_models.dart';
+import '../features/modulos/ventas/ventas_productos_clientes_page.dart';
+import '../features/modulos/ventas/ventas_rendimiento_productos_page.dart';
+import '../features/modulos/ventas/ventas_proyeccion_page.dart';
+import '../features/modulos/ventas/ventas_riesgo_clientes_page.dart';
 
 import 'auth/auth_controller.dart';
 
@@ -300,7 +308,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: ':id/configuracion',
                     redirect: (c, s) =>
-                        Env.developmentBusinessEnabled && auth.roleId == 1 ? null : '/masterdata/empresas',
+                        Env.developmentBusinessEnabled && auth.roleId == 1
+                        ? null
+                        : '/masterdata/empresas',
                     builder: (c, s) => EmpresaConfiguracionPage(
                       idempresa:
                           int.tryParse(s.pathParameters['id'] ?? '') ?? 0,
@@ -320,7 +330,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: 'entidades-fiscales',
-                redirect: (c, s) => Env.developmentBusinessEnabled && auth.roleId == 1 ? null : '/masterdata',
+                redirect: (c, s) =>
+                    Env.developmentBusinessEnabled && auth.roleId == 1
+                    ? null
+                    : '/masterdata',
                 builder: (c, s) => const EntidadesFiscalesPage(),
               ),
               GoRoute(
@@ -705,6 +718,59 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
+            path: 'modulos/ventas',
+            builder: (c, s) => const VentasPage(),
+            routes: [
+              GoRoute(
+                path: 'clientes',
+                builder: (c, s) => const VentasClientesPage(),
+              ),
+              GoRoute(
+                path: 'clientes/analisis/:clienteId',
+                builder: (c, s) => VentasClienteAnalisisPage(
+                  clienteId: s.pathParameters['clienteId'] ?? '',
+                  cliente: s.uri.queryParameters['cliente'] ?? 'Cliente',
+                  filtros: VentasFiltros(
+                    desde:
+                        DateTime.tryParse(
+                          s.uri.queryParameters['desde'] ?? '',
+                        ) ??
+                        DateTime(DateTime.now().year, 1, 1),
+                    hasta:
+                        DateTime.tryParse(
+                          s.uri.queryParameters['hasta'] ?? '',
+                        ) ??
+                        DateTime.now(),
+                    suc: s.uri.queryParameters['suc'] ?? '',
+                    producto: s.uri.queryParameters['producto'] ?? '',
+                    productoId: s.uri.queryParameters['productoId'] ?? '',
+                    granularidad:
+                        s.uri.queryParameters['granularidad'] ?? 'ANUAL',
+                    compararAnios: s.uri.queryParameters['compararAnios'] ?? '',
+                    periodos: s.uri.queryParameters['periodos'] ?? '',
+                    excluirMeses: s.uri.queryParameters['excluirMeses'] ?? '',
+                  ),
+                ),
+              ),
+              GoRoute(
+                path: 'productos',
+                builder: (c, s) => const VentasProductosClientesPage(),
+              ),
+              GoRoute(
+                path: 'riesgo-clientes',
+                builder: (c, s) => const VentasRiesgoClientesPage(),
+              ),
+              GoRoute(
+                path: 'rendimiento-productos',
+                builder: (c, s) => const VentasRendimientoProductosPage(),
+              ),
+              GoRoute(
+                path: 'proyeccion',
+                builder: (c, s) => const VentasProyeccionPage(),
+              ),
+            ],
+          ),
+          GoRoute(
             path: 'punto-venta',
             builder: (c, s) => const PuntoVentaHomePage(),
             routes: [
@@ -892,7 +958,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: 'facturacion/mtto-clientes-credito',
-            builder: (c, s) => const FacturaMttoClientePage(mostrarCredito: true),
+            builder: (c, s) =>
+                const FacturaMttoClientePage(mostrarCredito: true),
           ),
           GoRoute(path: 'facturacion/csd', builder: (c, s) => const CsdPage()),
           GoRoute(
