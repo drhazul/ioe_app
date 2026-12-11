@@ -398,15 +398,17 @@ class _VentasPageState extends ConsumerState<VentasPage> {
             },
           );
       await Printing.sharePdf(bytes: bytes, filename: filename);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('PDF generado: $filename')));
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -420,7 +422,7 @@ class _VentasPageState extends ConsumerState<VentasPage> {
           .read(ventasApiProvider)
           .exportExcel(tipo: 'general', filtros: _filtros);
       final saved = await getExcelExporter().save(bytes, filename);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -428,11 +430,13 @@ class _VentasPageState extends ConsumerState<VentasPage> {
             ),
           ),
         );
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }

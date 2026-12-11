@@ -620,8 +620,11 @@ class VentasRendimientoProducto {
         unidades: VentasResumen._number(json['unidades']),
         ventaNeta: VentasResumen._number(json['ventaNeta']),
         costoTotal: VentasResumen._number(json['costoTotal']),
-        costoUnitario: json['costoUnitario'] == null ? null : VentasResumen._number(json['costoUnitario']),
-        costoDisponible: json['costoDisponible'] == true || json['costoDisponible'] == 1,
+        costoUnitario: json['costoUnitario'] == null
+            ? null
+            : VentasResumen._number(json['costoUnitario']),
+        costoDisponible:
+            json['costoDisponible'] == true || json['costoDisponible'] == 1,
         utilidad: VentasResumen._number(json['utilidad']),
         margen: VentasResumen._number(json['margen']),
         precioPromedio: VentasResumen._number(json['precioPromedio']),
@@ -635,16 +638,30 @@ class VentasRendimientoProducto {
 }
 
 class VentasRendimientoProductos {
-  const VentasRendimientoProductos({required this.resumen, required this.filas});
+  const VentasRendimientoProductos({
+    required this.resumen,
+    required this.filas,
+  });
   final Map<String, double> resumen;
   final List<VentasRendimientoProducto> filas;
 
   factory VentasRendimientoProductos.fromJson(Map<String, dynamic> json) {
-    final summary = Map<String, dynamic>.from((json['resumen'] as Map?) ?? const {});
+    final summary = Map<String, dynamic>.from(
+      (json['resumen'] as Map?) ?? const {},
+    );
     final rows = (json['filas'] as List?) ?? const [];
     return VentasRendimientoProductos(
-      resumen: summary.map((key, value) => MapEntry(key, VentasResumen._number(value))),
-      filas: rows.whereType<Map>().map((e) => VentasRendimientoProducto.fromJson(Map<String, dynamic>.from(e))).toList(growable: false),
+      resumen: summary.map(
+        (key, value) => MapEntry(key, VentasResumen._number(value)),
+      ),
+      filas: rows
+          .whereType<Map>()
+          .map(
+            (e) => VentasRendimientoProducto.fromJson(
+              Map<String, dynamic>.from(e),
+            ),
+          )
+          .toList(growable: false),
     );
   }
 }

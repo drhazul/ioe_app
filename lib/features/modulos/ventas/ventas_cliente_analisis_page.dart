@@ -114,9 +114,6 @@ class _VentasClienteAnalisisPageState
       (max, value) => value > max ? value : max,
     );
     final chartWidth = math.max(900.0, matriz.columnas.length * 110.0);
-    final labelInterval = matriz.columnas.length > 12
-        ? (matriz.columnas.length / 8).ceilToDouble()
-        : 1.0;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [

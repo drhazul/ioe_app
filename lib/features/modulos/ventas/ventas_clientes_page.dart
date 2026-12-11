@@ -233,7 +233,7 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _dateButton('Desde', _filtros.desde, (value) {
-                  if (value != null)
+                  if (value != null) {
                     setState(
                       () => _filtros = _filtros.copyWith(
                         desde: value.isAfter(_filtros.hasta)
@@ -241,9 +241,10 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
                             : value,
                       ),
                     );
+                  }
                 }),
                 _dateButton('Hasta', _filtros.hasta, (value) {
-                  if (value != null)
+                  if (value != null) {
                     setState(
                       () => _filtros = _filtros.copyWith(
                         hasta: value.isBefore(_filtros.desde)
@@ -251,6 +252,7 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
                             : value,
                       ),
                     );
+                  }
                 }),
                 SizedBox(
                   width: 150,
@@ -301,7 +303,11 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
                           (suc) => DropdownMenuItem(
                             value: suc,
                             child: Text(
-                              suc.isEmpty ? 'Todas' : suc == 'CORDOBA' ? 'Córdoba' : suc,
+                              suc.isEmpty
+                                  ? 'Todas'
+                                  : suc == 'CORDOBA'
+                                  ? 'Córdoba'
+                                  : suc,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -476,9 +482,6 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
       (max, value) => value > max ? value : max,
     );
     final chartWidth = math.max(900.0, matriz.columnas.length * 110.0);
-    final labelInterval = matriz.columnas.length > 12
-        ? (matriz.columnas.length / 8).ceilToDouble()
-        : 1.0;
     final first = totals.first;
     final last = totals.last;
     final growth = first == 0 ? null : ((last - first) / first) * 100;
@@ -651,15 +654,17 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
             },
           );
       await Printing.sharePdf(bytes: bytes, filename: filename);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('PDF generado: $filename')));
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -673,7 +678,7 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
           .read(ventasApiProvider)
           .exportExcel(tipo: 'clientes', filtros: _filtros);
       final saved = await getExcelExporter().save(bytes, filename);
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -681,11 +686,13 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
             ),
           ),
         );
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -904,14 +911,16 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
     final now = DateTime.now();
     bool same(DateTime a, DateTime b) =>
         a.year == b.year && a.month == b.month && a.day == b.day;
-    if (type == 'year')
+    if (type == 'year') {
       return _filtros.granularidad == 'ANUAL' &&
           same(_filtros.desde, DateTime(now.year, 1, 1)) &&
           same(_filtros.hasta, DateTime(now.year, now.month, now.day));
-    if (type == 'month')
+    }
+    if (type == 'month') {
       return _filtros.granularidad == 'MENSUAL' &&
           same(_filtros.desde, DateTime(now.year, now.month, 1)) &&
           same(_filtros.hasta, DateTime(now.year, now.month, now.day));
+    }
     if (type == 'previous') {
       final month = DateTime(now.year, now.month - 1, 1);
       return _filtros.granularidad == 'MENSUAL' &&
@@ -928,13 +937,14 @@ class _VentasClientesPageState extends ConsumerState<VentasClientesPage> {
   }
 
   Widget _buildMatrix(VentasMatriz matriz) {
-    if (matriz.filas.isEmpty)
+    if (matriz.filas.isEmpty) {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text('No hay ventas para los filtros seleccionados.'),
         ),
       );
+    }
     final totals = <String, double>{};
     for (final column in matriz.columnas) {
       totals[column.key] = matriz.filas.fold<double>(

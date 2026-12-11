@@ -4,7 +4,10 @@ String formatVentasNumber(num value, {int decimals = 2}) {
   final clean = negative ? fixed.substring(1) : fixed;
   final parts = clean.split('.');
   final integer = parts.first;
-  final grouped = integer.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  final grouped = integer.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
   return '${negative ? '-' : ''}$grouped${parts.length > 1 ? '.${parts[1]}' : ''}';
 }
 

@@ -74,7 +74,7 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
             optimista: (_parse(_optimista.text) / 100).clamp(-1, 5).toDouble(),
           );
       setState(() => _request = _makeRequest());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -82,13 +82,15 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
             ),
           ),
         );
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('No se pudieron guardar los porcentajes: $error'),
           ),
         );
+      }
     }
   }
 
@@ -177,11 +179,12 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
                     )
                     .toList(),
                 onChanged: (value) {
-                  if (value != null)
+                  if (value != null) {
                     setState(() {
                       _year = value;
                       _request = _makeRequest();
                     });
+                  }
                 },
               ),
             ),
@@ -270,10 +273,11 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
         filename: 'metas_proyeccion_$_year.pdf',
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('No se pudo exportar el PDF: $error')),
         );
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -290,38 +294,15 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
           );
       await getExcelExporter().save(bytes, 'metas_proyeccion_$_year.xlsx');
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('No se pudo exportar el Excel: $error')),
         );
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
   }
-
-  void _syncSavedPercentages(VentasProyeccion data) {
-    if (!_canEditRates) return;
-    final values = <TextEditingController, double>{
-      _conservador: data.crecimientoConservador * 100,
-      _base: data.crecimientoBase * 100,
-      _optimista: data.crecimientoOptimista * 100,
-    };
-    for (final entry in values.entries) {
-      final expected = entry.value.toStringAsFixed(
-        entry.value.truncateToDouble() == entry.value ? 0 : 2,
-      );
-      if (entry.key.text != expected && !_isControllerFocused(entry.key)) {
-        entry.key.text = expected;
-      }
-    }
-  }
-
-  bool _isControllerFocused(TextEditingController controller) =>
-      FocusManager.instance.primaryFocus?.hasFocus == true &&
-      (FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<TextField>()
-              ?.controller ==
-          controller);
 
   Widget _rateField(String label, TextEditingController controller) => SizedBox(
     width: 130,
@@ -655,8 +636,9 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
                             showTitles: data.meses.length <= 12,
                             getTitlesWidget: (value, meta) {
                               final index = value.round();
-                              if (index < 0 || index >= data.meses.length)
+                              if (index < 0 || index >= data.meses.length) {
                                 return const SizedBox.shrink();
+                              }
                               return Padding(
                                 padding: const EdgeInsets.only(top: 8),
                                 child: Text(
@@ -804,8 +786,10 @@ class _VentasProyeccionPageState extends ConsumerState<VentasProyeccionPage> {
                                 getTitlesWidget: (value, meta) {
                                   final index = value.round();
                                   if (index < 0 ||
-                                      index >= data.desempenoSucursales.length)
+                                      index >=
+                                          data.desempenoSucursales.length) {
                                     return const SizedBox.shrink();
+                                  }
                                   return Padding(
                                     padding: const EdgeInsets.only(top: 8),
                                     child: Text(

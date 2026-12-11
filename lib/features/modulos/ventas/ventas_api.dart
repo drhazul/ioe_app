@@ -239,19 +239,25 @@ class VentasApi {
     );
   }
 
-  Future<VentasRendimientoProductos> fetchRendimientoProductos(VentasFiltros filtros) async {
+  Future<VentasRendimientoProductos> fetchRendimientoProductos(
+    VentasFiltros filtros,
+  ) async {
     final response = await dio.get(
       '/ventas/rendimiento-productos',
       queryParameters: {
         'desde': _formatDate(filtros.desde),
         'hasta': _formatDate(filtros.hasta),
         if (filtros.suc.trim().isNotEmpty) 'suc': filtros.suc.trim(),
-        if (filtros.producto.trim().isNotEmpty) 'producto': filtros.producto.trim(),
-        if (filtros.productoId.trim().isNotEmpty) 'productoId': filtros.productoId.trim(),
+        if (filtros.producto.trim().isNotEmpty)
+          'producto': filtros.producto.trim(),
+        if (filtros.productoId.trim().isNotEmpty)
+          'productoId': filtros.productoId.trim(),
       },
     );
     final data = response.data;
-    return VentasRendimientoProductos.fromJson(data is Map ? Map<String, dynamic>.from(data) : const {});
+    return VentasRendimientoProductos.fromJson(
+      data is Map ? Map<String, dynamic>.from(data) : const {},
+    );
   }
 
   Future<List<VentasClienteMes>> fetchClientes(VentasFiltros filtros) async {

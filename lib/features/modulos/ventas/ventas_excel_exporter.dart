@@ -272,8 +272,9 @@ class VentasExcelExporter {
       sheet.appendRow(row.map(_value).toList());
     }
     final totalIndex = totalRow ?? rows.length + 3;
-    if (rows.isNotEmpty)
+    if (rows.isNotEmpty) {
       _styleRow(sheet, totalIndex, headers.length, _totalStyle());
+    }
     for (final column in currencyColumns) {
       _applyCurrency(sheet, column, 4, totalIndex);
     }

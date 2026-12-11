@@ -136,20 +136,22 @@ class _VentasRendimientoProductosPageState
             ),
           ),
           _dateButton('Desde', _filtros.desde, (date) {
-            if (date != null)
+            if (date != null) {
               setState(
                 () => _filtros = _filtros.copyWith(
                   desde: date.isAfter(_filtros.hasta) ? _filtros.hasta : date,
                 ),
               );
+            }
           }),
           _dateButton('Hasta', _filtros.hasta, (date) {
-            if (date != null)
+            if (date != null) {
               setState(
                 () => _filtros = _filtros.copyWith(
                   hasta: date.isBefore(_filtros.desde) ? _filtros.desde : date,
                 ),
               );
+            }
           }),
           SizedBox(
             width: 190,
@@ -575,8 +577,9 @@ class _VentasRendimientoProductosPageState
                             reservedSize: 42,
                             getTitlesWidget: (value, meta) {
                               final i = value.toInt();
-                              if (i < 0 || i >= rows.length)
+                              if (i < 0 || i >= rows.length) {
                                 return const SizedBox.shrink();
+                              }
                               final name = rows[i].producto.length > 12
                                   ? '${rows[i].producto.substring(0, 12)}…'
                                   : rows[i].producto;

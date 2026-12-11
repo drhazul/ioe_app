@@ -41,11 +41,9 @@ class _VentasProductosClientesPageState
     'DF24',
     'CORDOBA',
   };
-  List<VentasClienteOpcion> _clienteOptions = const [];
   List<VentasProductoOpcion> _productoOptions = const [];
   VentasClienteOpcion? _selectedCliente;
   VentasProductoOpcion? _selectedProducto;
-  int _clienteSearchRequest = 0;
   int _productoSearchRequest = 0;
   String _modo = 'productos';
   String _vista = 'monto';
@@ -344,7 +342,7 @@ class _VentasProductosClientesPageState
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _date('Desde', _filtros.desde, (value) {
-                  if (value != null)
+                  if (value != null) {
                     setState(
                       () => _filtros = _filtros.copyWith(
                         desde: value.isAfter(_filtros.hasta)
@@ -352,9 +350,10 @@ class _VentasProductosClientesPageState
                             : value,
                       ),
                     );
+                  }
                 }),
                 _date('Hasta', _filtros.hasta, (value) {
-                  if (value != null)
+                  if (value != null) {
                     setState(
                       () => _filtros = _filtros.copyWith(
                         hasta: value.isBefore(_filtros.desde)
@@ -362,6 +361,7 @@ class _VentasProductosClientesPageState
                             : value,
                       ),
                     );
+                  }
                 }),
                 _drop(
                   'Modo',
@@ -541,55 +541,14 @@ class _VentasProductosClientesPageState
     ),
   );
 
-  Widget _clienteAutocomplete() => SizedBox(
-    width: 240,
-    child: RawAutocomplete<VentasClienteOpcion>(
-      optionsBuilder: (value) {
-        final query = value.text.trim().toLowerCase();
-        if (query.length < 2)
-          return const Iterable<VentasClienteOpcion>.empty();
-        return _clienteOptions.where(
-          (item) => item.toString().toLowerCase().contains(query),
-        );
-      },
-      displayStringForOption: (option) => option.cliente,
-      onSelected: (option) => setState(() {
-        _selectedCliente = option;
-        _clienteText = option.cliente;
-      }),
-      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) =>
-          TextFormField(
-            controller: controller,
-            focusNode: focusNode,
-            decoration: const InputDecoration(
-              labelText: 'Cliente',
-              hintText: 'Escribe para buscar y selecciona',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            onChanged: (value) {
-              _clienteText = value;
-              if (_selectedCliente != null &&
-                  value != _selectedCliente!.cliente)
-                _selectedCliente = null;
-              _loadClientes(value);
-            },
-          ),
-      optionsViewBuilder: (context, onSelected, options) => _optionsList(
-        options,
-        (option) => onSelected(option),
-        (option) => option.toString(),
-      ),
-    ),
-  );
-
   Widget _productoAutocomplete(bool required) => SizedBox(
     width: 300,
     child: RawAutocomplete<VentasProductoOpcion>(
       optionsBuilder: (value) {
         final query = value.text.trim().toLowerCase();
-        if (query.length < 2)
+        if (query.length < 2) {
           return const Iterable<VentasProductoOpcion>.empty();
+        }
         return _productoOptions.where(
           (item) => item.toString().toLowerCase().contains(query),
         );
@@ -612,8 +571,9 @@ class _VentasProductosClientesPageState
             onChanged: (value) {
               _productoText = value;
               if (_selectedProducto != null &&
-                  value != _selectedProducto!.titulo)
+                  value != _selectedProducto!.titulo) {
                 _selectedProducto = null;
+              }
               _loadProductos(value);
             },
           ),
@@ -648,19 +608,6 @@ class _VentasProductosClientesPageState
     ),
   );
 
-  Future<void> _loadClientes(String value) async {
-    final query = value.trim();
-    if (query.length < 2) return;
-    final request = ++_clienteSearchRequest;
-    try {
-      final result = await ref
-          .read(ventasApiProvider)
-          .searchClientes(query, suc: _filtros.suc);
-      if (mounted && request == _clienteSearchRequest)
-        setState(() => _clienteOptions = result);
-    } catch (_) {}
-  }
-
   Future<void> _loadProductos(String value) async {
     final query = value.trim();
     if (query.length < 2) return;
@@ -669,8 +616,9 @@ class _VentasProductosClientesPageState
       final result = await ref
           .read(ventasApiProvider)
           .searchProductos(query, suc: _filtros.suc);
-      if (mounted && request == _productoSearchRequest)
+      if (mounted && request == _productoSearchRequest) {
         setState(() => _productoOptions = result);
+      }
     } catch (_) {}
   }
 
@@ -1176,7 +1124,7 @@ class _VentasProductosClientesPageState
 
   Widget _topClientesChart(VentasMatriz matriz) {
     if (matriz.filas.isEmpty) return const SizedBox.shrink();
-    final valueOf = (VentasMatrizFila row) =>
+    double valueOf(VentasMatrizFila row) =>
         _vista == 'monto' ? row.total : row.totalUnidades;
     final rows = [...matriz.filas]
       ..sort((a, b) => valueOf(b).compareTo(valueOf(a)));
@@ -1306,7 +1254,6 @@ class _VentasProductosClientesPageState
       _productoText = '';
       _selectedCliente = null;
       _selectedProducto = null;
-      _clienteOptions = const [];
       _productoOptions = const [];
       _filtros = _filtros.copyWith(
         cliente: '',
@@ -1375,7 +1322,6 @@ class _VentasProductosClientesPageState
       _productoText = '';
       _selectedCliente = null;
       _selectedProducto = null;
-      _clienteOptions = const [];
       _productoOptions = const [];
       _modo = 'productos';
       _vista = 'monto';
@@ -1438,14 +1384,16 @@ class _VentasProductosClientesPageState
     final n = DateTime.now();
     bool same(DateTime a, DateTime b) =>
         a.year == b.year && a.month == b.month && a.day == b.day;
-    if (type == 'year')
+    if (type == 'year') {
       return _filtros.granularidad == 'ANUAL' &&
           same(_filtros.desde, DateTime(n.year, 1, 1)) &&
           same(_filtros.hasta, DateTime(n.year, n.month, n.day));
-    if (type == 'month')
+    }
+    if (type == 'month') {
       return _filtros.granularidad == 'MENSUAL' &&
           same(_filtros.desde, DateTime(n.year, n.month, 1)) &&
           same(_filtros.hasta, DateTime(n.year, n.month, n.day));
+    }
     if (type == 'previous') {
       final d = DateTime(n.year, n.month - 1, 1);
       return _filtros.granularidad == 'MENSUAL' &&
@@ -1563,10 +1511,11 @@ class _VentasProductosClientesPageState
             'analisis_productos_clientes_${_formatDate(DateTime.now())}.pdf',
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exportando = false);
     }
@@ -1586,10 +1535,11 @@ class _VentasProductosClientesPageState
         'analisis_productos_clientes_${_formatDate(DateTime.now())}.xlsx',
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('No se pudo exportar: $error')));
+      }
     } finally {
       if (mounted) setState(() => _exportando = false);
     }
