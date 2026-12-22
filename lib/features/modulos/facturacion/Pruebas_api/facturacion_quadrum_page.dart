@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
-import 'package:ioe_app/core/auth/role_ids.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatreg_models.dart';
@@ -20,7 +19,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ioe_app/features/modulos/facturacion/Pruebas_api/facturacion_quadrum_providers.dart';
 import 'package:ioe_app/core/api_error.dart';
 import 'package:ioe_app/features/modulos/facturacion/csd/csd_providers.dart';
-import 'package:ioe_app/features/modulos/reloj_checador/consultas/download_helper.dart';
+import 'package:ioe_app/features/modulos/facturacion/csd/csd_models.dart';
+import 'package:ioe_app/core/download_helper.dart';
 import 'package:ioe_app/features/modulos/facturacion/Pruebas_api/cfdi_quadrum_providers.dart';
 import 'package:ioe_app/features/modulos/facturacion/Pruebas_api/quadrum_folio_acciones.dart';
 
@@ -57,7 +57,8 @@ class FacturacionQuadrumPage extends ConsumerStatefulWidget {
   const FacturacionQuadrumPage({super.key});
 
   @override
-  ConsumerState<FacturacionQuadrumPage> createState() => _FacturacionPageState();
+  ConsumerState<FacturacionQuadrumPage> createState() =>
+      _FacturacionPageState();
 }
 
 class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
@@ -96,6 +97,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   static const double _dWMetodo = 82;
   static const double _dWAutRef = 140;
   static const double _dWTipoFact = 100;
+
   /// Columna de botones de Quadrum: ancho fijo, no se redimensiona.
   /// El boton "REALIZAR FACTURA" de la vista de detalle timbra con
   /// Facturify. Aqui se timbra con Quadrum desde el rayo de cada renglon,
@@ -417,15 +419,36 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   Widget build(BuildContext context) {
     final providerRef = ref;
     final auth = providerRef.watch(authControllerProvider);
-    final isAdmin =
-        (auth.roleId ?? 0) == 1 ||
-        (auth.username ?? '').trim().toUpperCase() == 'ADMIN';
-    final canAccessCorreo = isAdmin || auth.roleId == facturacionTiendasRoleId;
+    final correoCrudAsync = auth.isAuthenticated
+        ? providerRef.watch(cfdiCorreoCrudPermissionProvider)
+        : null;
+    final facturacionViewCrudAsync = auth.isAuthenticated
+        ? providerRef.watch(facturacionViewCrudPermissionProvider)
+        : null;
+    final facturacionSharedCrudAsync = auth.isAuthenticated
+        ? providerRef.watch(facturacionSharedCrudPermissionProvider)
+        : null;
+    final canReadFacturacion =
+        facturacionSharedCrudAsync?.asData?.value.canRead == true;
+    final canCreateFacturacion =
+        facturacionSharedCrudAsync?.asData?.value.canCreate == true;
+    final canUpdateFacturacion =
+        facturacionSharedCrudAsync?.asData?.value.canUpdate == true;
+    final facturacionPermissionLoading =
+        facturacionSharedCrudAsync?.isLoading == true;
+    final facturacionPermissionError =
+        facturacionSharedCrudAsync?.hasError == true;
+    final canReadFacturacionView =
+        facturacionViewCrudAsync?.asData?.value.canRead == true;
+    final facturacionViewPermissionLoading =
+        facturacionViewCrudAsync?.isLoading == true;
+    final facturacionViewPermissionError =
+        facturacionViewCrudAsync?.hasError == true;
     final facturacionTheme = _buildFacturacionTheme(context);
     final appBar = AppBar(
       title: const Text('Facturación QUADRUM'),
       actions: [
-        if (canAccessCorreo)
+        if (correoCrudAsync?.asData?.value.canRead == true)
           TextButton.icon(
             onPressed: () => context.push('/facturacion/correo'),
             icon: const Icon(Icons.email_outlined, size: 18),
@@ -435,15 +458,34 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
               textStyle: Theme.of(context).textTheme.labelLarge,
             ),
           ),
-        TextButton.icon(
-          onPressed: () => context.push('/facturacion-view'),
-          icon: const Icon(Icons.receipt_long, size: 18),
-          label: const Text('REGISTROS FACTURADOS'),
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            textStyle: Theme.of(context).textTheme.labelLarge,
+        if (canReadFacturacionView ||
+            facturacionViewPermissionLoading ||
+            facturacionViewPermissionError)
+          Tooltip(
+            message: facturacionViewPermissionError
+                ? 'No pudimos confirmar el acceso a registros facturados. Usa el botón de reintento.'
+                : facturacionViewPermissionLoading
+                ? 'Verificando acceso a registros facturados.'
+                : 'Abrir registros facturados.',
+            child: TextButton.icon(
+              onPressed: canReadFacturacionView
+                  ? () => context.push('/facturacion-view')
+                  : null,
+              icon: const Icon(Icons.receipt_long, size: 18),
+              label: const Text('REGISTROS FACTURADOS'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                textStyle: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
           ),
-        ),
+        if (facturacionViewPermissionError)
+          IconButton(
+            tooltip: 'Reintentar acceso a registros facturados',
+            onPressed: () =>
+                providerRef.invalidate(facturacionViewCrudPermissionProvider),
+            icon: const Icon(Icons.refresh, color: Colors.white),
+          ),
         Padding(
           padding: const EdgeInsets.only(right: 10),
           child: TextButton.icon(
@@ -477,6 +519,59 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
       );
     }
 
+    providerRef.listen(cfdiQuadrumCrudPermissionProvider, (previous, next) {
+      if (next.isLoading ||
+          next.hasError ||
+          next.asData?.value.canRead != true) {
+        providerRef.read(selectedFacturaIdFolProvider.notifier).state = null;
+        providerRef.read(selectedFacturasUnificacionProvider.notifier).state =
+            <String>{};
+        providerRef
+                .read(facturacionIdFolSelectionFilterProvider.notifier)
+                .state =
+            <String>{};
+        providerRef.read(facturacionIdFolSelectorProvider.notifier).clear();
+        providerRef.read(facturacionFilterSucProvider.notifier).state = '';
+        providerRef.read(facturacionDraftFilterSucProvider.notifier).state = '';
+        providerRef.read(facturacionPageProvider.notifier).state = 1;
+      }
+    });
+    final cfdiCrudAsync = providerRef.watch(cfdiQuadrumCrudPermissionProvider);
+    if (cfdiCrudAsync.isLoading) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (cfdiCrudAsync.hasError) {
+      return Scaffold(
+        appBar: appBar,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              apiErrorMessage(
+                cfdiCrudAsync.error!,
+                fallback: 'No se pudieron validar permisos de QUADRUM.',
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final cfdiPermission = cfdiCrudAsync.requireValue;
+    if (!cfdiPermission.canRead) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('No tienes permiso de lectura para QUADRUM.'),
+          ),
+        ),
+      );
+    }
+
     final pendientesAsync = providerRef.watch(facturasPendientesProvider);
     final currentEstatusFilter = providerRef.watch(
       facturacionFilterEstatusProvider,
@@ -487,6 +582,9 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
       child: Scaffold(
         appBar: appBar,
         body: pendientesAsync.when(
+          skipLoadingOnRefresh: false,
+          skipLoadingOnReload: false,
+          skipError: false,
           data: (pageData) {
             final filterIds = ref
                 .watch(facturacionIdFolSelectionFilterProvider)
@@ -519,6 +617,16 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
               page = 1;
               pageSize = rows.length;
             }
+
+            final csdEstadoKey = csdEstadosFolioKey(
+              rows.map((row) => _pickText(row, const ['IDFOL', 'idfol'])),
+            );
+            final csdEstadosAsync = providerRef.watch(
+              csdEstadosPorFolioProvider(csdEstadoKey),
+            );
+            final csdEstados =
+                csdEstadosAsync.asData?.value ??
+                const <String, CsdFolioEstado>{};
 
             if (totalPages > 0 && page > totalPages) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -597,6 +705,12 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                       selectedIdFol,
                       selectedRow,
                       selectedForUnificacion,
+                      canReadFacturacion: canReadFacturacion,
+                      canCreateFacturacion: canCreateFacturacion,
+                      canUpdateFacturacion: canUpdateFacturacion,
+                      facturacionPermissionLoading:
+                          facturacionPermissionLoading,
+                      facturacionPermissionError: facturacionPermissionError,
                     ),
                     const SizedBox(height: 12),
                     _buildPaginationBar(
@@ -630,6 +744,11 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                     selectedIdFol,
                     selectedRow,
                     selectedForUnificacion,
+                    canReadFacturacion: canReadFacturacion,
+                    canCreateFacturacion: canCreateFacturacion,
+                    canUpdateFacturacion: canUpdateFacturacion,
+                    facturacionPermissionLoading: facturacionPermissionLoading,
+                    facturacionPermissionError: facturacionPermissionError,
                   ),
                   const SizedBox(height: 12),
                   _buildPaginationBar(
@@ -685,6 +804,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                                         itemBuilder: (_, i) => _buildDataRow(
                                           providerRef,
                                           rows[i],
+                                          canCreate: cfdiPermission.canCreate,
+                                          csdEstados: csdEstados,
                                           selectedIdFolsForUnificacion:
                                               selectedForUnificacion,
                                         ),
@@ -827,8 +948,12 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
             onResizeDelta: (delta) =>
                 _resizeColumn(_FacturacionColumn.selector, delta),
           ),
-          _headerCell('Acciones', _wAcciones, textStyle,
-              textAlign: TextAlign.center),
+          _headerCell(
+            'Acciones',
+            _wAcciones,
+            textStyle,
+            textAlign: TextAlign.center,
+          ),
           _headerCell(
             'ESTATUS',
             _wEstatus,
@@ -944,8 +1069,13 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     WidgetRef ref,
     String? selectedIdFol,
     Map<String, dynamic>? selectedRow,
-    Set<String> selectedIdFolsForUnificacion,
-  ) {
+    Set<String> selectedIdFolsForUnificacion, {
+    required bool canReadFacturacion,
+    required bool canCreateFacturacion,
+    required bool canUpdateFacturacion,
+    required bool facturacionPermissionLoading,
+    required bool facturacionPermissionError,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 1150;
@@ -956,6 +1086,11 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
           selectedIdFol,
           selectedRow,
           selectedIdFolsForUnificacion,
+          canReadFacturacion: canReadFacturacion,
+          canCreateFacturacion: canCreateFacturacion,
+          canUpdateFacturacion: canUpdateFacturacion,
+          facturacionPermissionLoading: facturacionPermissionLoading,
+          facturacionPermissionError: facturacionPermissionError,
         );
 
         if (compact) {
@@ -1751,7 +1886,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     final draftEstatus = ref.watch(facturacionDraftFilterEstatusProvider);
     final draftTipoFact = ref.watch(facturacionDraftFilterTipoFactProvider);
     final sucursales = ref
-        .watch(sucursalesListProvider)
+        .watch(sucursalesForFrontProvider('FACTURA_QUADRUM'))
         .maybeWhen(
           data: (items) {
             final ordered = [...items];
@@ -1975,8 +2110,13 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     WidgetRef ref,
     String? selectedIdFol,
     Map<String, dynamic>? selectedRow,
-    Set<String> selectedIdFolsForUnificacion,
-  ) {
+    Set<String> selectedIdFolsForUnificacion, {
+    required bool canReadFacturacion,
+    required bool canCreateFacturacion,
+    required bool canUpdateFacturacion,
+    required bool facturacionPermissionLoading,
+    required bool facturacionPermissionError,
+  }) {
     final selectedStatus = selectedRow == null
         ? '-'
         : _pickText(selectedRow, const ['ESTATUS', 'estatus']);
@@ -1987,9 +2127,16 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
         ? '-'
         : _pickText(selectedRow, const ['CFDI_ERROR_MSG', 'cfdi_error_msg']);
     final selectedIds = selectedIdFolsForUnificacion.toList()..sort();
-    final canUnificar = selectedIds.length >= 2;
+    final canUnificar =
+        selectedIds.length >= 2 &&
+        canReadFacturacion &&
+        canCreateFacturacion &&
+        canUpdateFacturacion;
     final canReversar =
-        selectedRow != null && _isRowReversibleForUnificacion(selectedRow);
+        selectedRow != null &&
+        _isRowReversibleForUnificacion(selectedRow) &&
+        canReadFacturacion &&
+        canUpdateFacturacion;
     final grupoReversar = selectedRow == null
         ? ''
         : _pickText(selectedRow, const ['GRUPMASI', 'grupmasi']);
@@ -2026,32 +2173,74 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
               'Seleccionados para unificación: ${selectedIds.length}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (facturacionPermissionError)
+              TextButton.icon(
+                onPressed: () =>
+                    ref.invalidate(facturacionSharedCrudPermissionProvider),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Reintentar permisos de Factura'),
+              ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton.tonal(
-                  onPressed: canUnificar
-                      ? () => _onUnificarSeleccion(ref, selectedIds)
-                      : null,
-                  child: const Text('UNIFICAR'),
+                Tooltip(
+                  message: facturacionPermissionError
+                      ? 'No se pudieron verificar tus permisos de Factura. Reintenta la carga.'
+                      : facturacionPermissionLoading
+                      ? 'Verificando permisos de Factura.'
+                      : !canReadFacturacion ||
+                            !canCreateFacturacion ||
+                            !canUpdateFacturacion
+                      ? 'Necesitas permiso para consultar, crear y gestionar unificaciones en Factura.'
+                      : selectedIds.length < 2
+                      ? 'Selecciona al menos 2 tickets.'
+                      : 'Unificar tickets seleccionados.',
+                  child: FilledButton.tonal(
+                    onPressed: canUnificar
+                        ? () => _onUnificarSeleccion(ref, selectedIds)
+                        : null,
+                    child: const Text('UNIFICAR'),
+                  ),
                 ),
-                OutlinedButton(
-                  onPressed: canReversar
-                      ? () => _onReversarUnificacion(
-                          ref,
-                          selectedIdFol ?? '',
-                          grupoReversar,
-                        )
-                      : null,
-                  child: const Text('REVERSAR UNIFICACIÓN'),
+                Tooltip(
+                  message: facturacionPermissionError
+                      ? 'No se pudieron verificar tus permisos de Factura. Reintenta la carga.'
+                      : facturacionPermissionLoading
+                      ? 'Verificando permisos de Factura.'
+                      : !canReadFacturacion || !canUpdateFacturacion
+                      ? 'Necesitas permiso para consultar y revertir una unificación en Factura.'
+                      : canReversar
+                      ? 'Reversar unificación seleccionada.'
+                      : 'Selecciona un folio de una unificación reversible.',
+                  child: OutlinedButton(
+                    onPressed: canReversar
+                        ? () => _onReversarUnificacion(
+                            ref,
+                            selectedIdFol ?? '',
+                            grupoReversar,
+                          )
+                        : null,
+                    child: const Text('REVERSAR UNIFICACIÓN'),
+                  ),
                 ),
-                OutlinedButton(
-                  onPressed: selectedIdFol == null
-                      ? null
-                      : () => _onValidar(ref, selectedIdFol),
-                  child: const Text('Validar'),
+                Tooltip(
+                  message: facturacionPermissionError
+                      ? 'No se pudieron verificar tus permisos de Factura. Reintenta la carga.'
+                      : facturacionPermissionLoading
+                      ? 'Verificando permisos de Factura.'
+                      : !canReadFacturacion
+                      ? 'Necesitas permiso de lectura en Factura para validar el folio.'
+                      : selectedIdFol == null
+                      ? 'Selecciona un folio para validar.'
+                      : 'Validar datos fiscales y totales.',
+                  child: OutlinedButton(
+                    onPressed: selectedIdFol == null || !canReadFacturacion
+                        ? null
+                        : () => _onValidar(ref, selectedIdFol),
+                    child: const Text('Validar'),
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: () =>
@@ -2454,6 +2643,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   Widget _buildDataRow(
     WidgetRef ref,
     Map<String, dynamic> row, {
+    required bool canCreate,
+    required Map<String, CsdFolioEstado> csdEstados,
     required Set<String> selectedIdFolsForUnificacion,
   }) {
     final idFol = _pickText(row, const ['IDFOL', 'idfol']);
@@ -2461,22 +2652,13 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     final canSelect = idFol != '-';
     // Candado: solo se timbra si el RFC emisor tiene su CSD cargado. Sin
     // certificado no hay con que sellar, asi que el boton queda apagado.
-    final rfcsConCsd = ref
-        .watch(csdListProvider)
-        .asData
-        ?.value
-        .map((c) => c.rfc.trim().toUpperCase())
-        .toSet() ??
-        const <String>{};
     final rfcDeLaFila = _pickText(row, const [
       'RFCEMISOR',
       'RfcEmisor',
     ]).trim().toUpperCase();
-    final tieneCsd = rfcDeLaFila.isNotEmpty && rfcsConCsd.contains(rfcDeLaFila);
-    final uuidFila = _pickText(row, const [
-      'CFDI_UUID',
-      'cfdi_uuid',
-    ]).trim();
+    final estadoCsd = csdEstados[idFol.trim().toUpperCase()];
+    final tieneCsd = rfcDeLaFila.isNotEmpty && estadoCsd?.tieneCsd == true;
+    final uuidFila = _pickText(row, const ['CFDI_UUID', 'cfdi_uuid']).trim();
     final yaTimbrado = uuidFila.isNotEmpty && uuidFila != '-';
     // Si el CFDI quedo cancelado, el folio vuelve a estar disponible: se
     // le puede emitir uno nuevo, con su propia reemision de serie y folio.
@@ -2484,16 +2666,19 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     // volvio a estar disponible y se le puede emitir un CFDI nuevo.
     final cfdiCancelado =
         _pickText(row, const ['CFDI_STATUS']).trim().toUpperCase() ==
-                'CANCELADO' ||
-        _pickText(row, const ['CFDI_CANCEL_STATUS']).trim().replaceAll(
-              '-',
-              '',
-            ).isNotEmpty;
+            'CANCELADO' ||
+        _pickText(row, const [
+          'CFDI_CANCEL_STATUS',
+        ]).trim().replaceAll('-', '').isNotEmpty;
     final puedeTimbrarse = !yaTimbrado || cfdiCancelado;
-    final mensajeTimbrar = !puedeTimbrarse
+    final mensajeTimbrar = !canCreate
+        ? 'Requiere permiso C para emitir con Quadrum'
+        : !puedeTimbrarse
         ? 'Este folio ya esta timbrado'
         : tieneCsd
-        ? (cfdiCancelado ? 'Volver a facturar con Quadrum' : 'Timbrar con Quadrum')
+        ? (cfdiCancelado
+              ? 'Volver a facturar con Quadrum'
+              : 'Timbrar con Quadrum')
         : 'Sin CSD cargado para $rfcDeLaFila: cargalo en Certificados';
     final canSelectForUnificacion = _isRowEligibleForUnificacion(row);
     final isSelectedForUnificacion =
@@ -2517,7 +2702,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     // la columna sigue mostrando FCN, como siempre.
     final esPendiente =
         _pickText(row, const ['ESTATUS', 'estatus']).toUpperCase() ==
-            'PENDIENTE';
+        'PENDIENTE';
     final fechaDeMovimiento = _pickValue(row, const ['FCNF', 'fcnf']);
     final fcn = _formatDate(
       esPendiente && cfdiCancelado && fechaDeMovimiento != null
@@ -2624,7 +2809,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                         height: 34,
                       ),
                       icon: const Icon(Icons.bolt, size: 18),
-                      onPressed: canSelect && tieneCsd && puedeTimbrarse
+                      onPressed:
+                          canSelect && canCreate && tieneCsd && puedeTimbrarse
                           ? () => _timbrarConQuadrum(ref, idFol)
                           : null,
                     ),
@@ -2639,7 +2825,9 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                         height: 34,
                       ),
                       icon: const Icon(Icons.more_vert, size: 18),
-                      onPressed: canSelect ? () => mostrarAccionesQuadrum(context, row) : null,
+                      onPressed: canSelect
+                          ? () => mostrarAccionesQuadrum(context, row)
+                          : null,
                     ),
                   ),
                   Tooltip(
@@ -2685,7 +2873,24 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   ///
   /// El XML es el documento fiscal y sale del archivo que se guardo al
   /// timbrar. El PDF lo genera el PAC; la API lo guarda la primera vez.
+  bool _permisoVigente(Object consulta, {bool crear = false}) {
+    if (!mounted) return false;
+    final estado = ref.read(cfdiQuadrumCrudPermissionProvider);
+    if (estado.isLoading ||
+        estado.hasError ||
+        !identical(
+          consulta,
+          ref.read(cfdiQuadrumCrudPermissionProvider.future),
+        )) {
+      return false;
+    }
+    final permiso = estado.asData?.value;
+    return permiso != null && permiso.canRead && (!crear || permiso.canCreate);
+  }
+
   Future<void> _descargarDocumentos(WidgetRef ref, String idFol) async {
+    final consulta = ref.read(cfdiQuadrumCrudPermissionProvider.future);
+    if (!_permisoVigente(consulta)) return;
     if (!supportsDownload) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Las descargas solo funcionan en web.')),
@@ -2704,13 +2909,16 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     // Se piden por separado: si el PAC no da el PDF, el XML igual se baja.
     try {
       final xml = await api.descargarXml(idFol);
+      if (!_permisoVigente(consulta)) return;
       await saveBytesFile(xml, '$idFol.xml', 'application/xml');
     } catch (error) {
       fallos.add(apiErrorMessage(error, fallback: 'No se pudo bajar el XML'));
     }
 
     try {
+      if (!_permisoVigente(consulta)) return;
       final pdf = await api.descargarPdf(idFol);
+      if (!_permisoVigente(consulta)) return;
       await saveBytesFile(pdf, '$idFol.pdf', 'application/pdf');
     } catch (error) {
       fallos.add(apiErrorMessage(error, fallback: 'No se pudo bajar el PDF'));
@@ -2737,6 +2945,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   /// La API se niega sola si el folio ya tiene UUID, si esta marcado para
   /// otro PAC, o si el RFC emisor no tiene certificado cargado.
   Future<void> _timbrarConQuadrum(WidgetRef ref, String idFol) async {
+    final consulta = ref.read(cfdiQuadrumCrudPermissionProvider.future);
+    if (!_permisoVigente(consulta, crear: true)) return;
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2757,7 +2967,11 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
         ],
       ),
     );
-    if (confirmado != true || !mounted) return;
+    if (!mounted ||
+        confirmado != true ||
+        !_permisoVigente(consulta, crear: true)) {
+      return;
+    }
 
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
@@ -2768,6 +2982,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
           .read(cfdiQuadrumApiProvider)
           .emitirFolio(idFol);
       if (!mounted) return;
+      ref.invalidate(facturasPendientesProvider);
+      if (!_permisoVigente(consulta)) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -2775,8 +2991,6 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
           ),
         ),
       );
-      ref.invalidate(facturasPendientesProvider);
-
       // Al timbrar se bajan los documentos en automatico: es lo que el
       // usuario necesita en ese momento, y ademas el folio pasa a FACTURADO
       // y se sale del filtro de pendientes.
@@ -3190,6 +3404,17 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
   }) async {
     if (!mounted) return;
     final api = ref.read(facturacionApiProvider);
+    final sharedPermissionAsync = ref.read(
+      facturacionSharedCrudPermissionProvider,
+    );
+    final sharedPermission = sharedPermissionAsync.asData?.value;
+    final canUpdateClienteFiscal =
+        sharedPermission?.canRead == true &&
+        sharedPermission?.canUpdate == true;
+    final canEmitirFactura =
+        sharedPermission?.canRead == true &&
+        sharedPermission?.canCreate == true &&
+        sharedPermission?.canUpdate == true;
     final validaciones = result['validaciones'] is Map
         ? Map<String, dynamic>.from(result['validaciones'] as Map)
         : const <String, dynamic>{};
@@ -3281,6 +3506,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
       sucursalMap['RFC'],
     ], fallback: '-');
     final canFacturar =
+        canEmitirFactura &&
         importeCuadra &&
         clienteFiscalCompleto &&
         camposFiscalesFaltantes.isEmpty &&
@@ -3418,30 +3644,41 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                                       ).textTheme.bodySmall,
                                     ),
                                   const Spacer(),
-                                  OutlinedButton(
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showEditarClienteFiscalDialog(
-                                            context: dialogContext,
-                                            idFol: idFol,
-                                            cliente: clienteMap,
-                                            header: headerMap,
-                                            sucursal: sucursalMap,
-                                          );
-                                      if (!updated || !dialogContext.mounted) {
-                                        return;
-                                      }
-                                      Navigator.of(dialogContext).pop();
-                                      final refreshed = await api.validar(
-                                        idFol,
-                                      );
-                                      if (!mounted) return;
-                                      await _showDetalleValidacionDialog(
-                                        idFol: idFol,
-                                        result: refreshed,
-                                      );
-                                    },
-                                    child: const Text('EDITAR'),
+                                  Tooltip(
+                                    message: canUpdateClienteFiscal
+                                        ? 'Editar datos fiscales del cliente.'
+                                        : sharedPermissionAsync.hasError
+                                        ? 'No se pudieron verificar tus permisos de Factura. Reintenta la carga.'
+                                        : sharedPermissionAsync.isLoading
+                                        ? 'Verificando permisos de Factura.'
+                                        : 'Necesitas permiso para consultar y editar datos fiscales en Factura.',
+                                    child: OutlinedButton(
+                                      onPressed: canUpdateClienteFiscal
+                                          ? () async {
+                                              final updated =
+                                                  await _showEditarClienteFiscalDialog(
+                                                    context: dialogContext,
+                                                    idFol: idFol,
+                                                    cliente: clienteMap,
+                                                    header: headerMap,
+                                                    sucursal: sucursalMap,
+                                                  );
+                                              if (!updated ||
+                                                  !dialogContext.mounted) {
+                                                return;
+                                              }
+                                              Navigator.of(dialogContext).pop();
+                                              final refreshed = await api
+                                                  .validar(idFol);
+                                              if (!mounted) return;
+                                              await _showDetalleValidacionDialog(
+                                                idFol: idFol,
+                                                result: refreshed,
+                                              );
+                                            }
+                                          : null,
+                                      child: const Text('EDITAR'),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -3623,67 +3860,69 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
                               child: const Text('CERRAR'),
                             ),
                             if (_mostrarBotonFacturify)
-                            FilledButton(
-                              onPressed: (!canFacturar || facturando)
-                                  ? null
-                                  : () async {
-                                      setDialogState(() {
-                                        facturando = true;
-                                        accionMsg = '';
-                                        accionError = false;
-                                      });
-
-                                      try {
-                                        final emit =
-                                            await _emitirFacturaAndOpenPdf(
-                                              ref,
-                                              idFol,
-                                            );
-                                        if (!dialogContext.mounted) return;
+                              FilledButton(
+                                onPressed: (!canFacturar || facturando)
+                                    ? null
+                                    : () async {
                                         setDialogState(() {
-                                          facturando = false;
-                                          accionMsg = emit.message;
-                                          accionError = !emit.ok;
+                                          facturando = true;
+                                          accionMsg = '';
+                                          accionError = false;
                                         });
 
-                                        if (!emit.ok) return;
+                                        try {
+                                          final emit =
+                                              await _emitirFacturaAndOpenPdf(
+                                                ref,
+                                                idFol,
+                                              );
+                                          if (!dialogContext.mounted) return;
+                                          setDialogState(() {
+                                            facturando = false;
+                                            accionMsg = emit.message;
+                                            accionError = !emit.ok;
+                                          });
 
-                                        Navigator.of(dialogContext).pop();
-                                        if (!mounted) return;
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(content: Text(emit.message)),
-                                        );
-                                        if (!emit.pdfOpened) {
+                                          if (!emit.ok) return;
+
+                                          Navigator.of(dialogContext).pop();
+                                          if (!mounted) return;
                                           ScaffoldMessenger.of(
                                             context,
                                           ).showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Factura emitida, pero no se recibió PDF para vista previa.',
-                                              ),
+                                            SnackBar(
+                                              content: Text(emit.message),
                                             ),
                                           );
+                                          if (!emit.pdfOpened) {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Factura emitida, pero no se recibió PDF para vista previa.',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } catch (e) {
+                                          if (!dialogContext.mounted) return;
+                                          setDialogState(() {
+                                            facturando = false;
+                                            accionMsg = _formatActionError(
+                                              'No se pudo emitir',
+                                              e,
+                                            );
+                                            accionError = true;
+                                          });
                                         }
-                                      } catch (e) {
-                                        if (!dialogContext.mounted) return;
-                                        setDialogState(() {
-                                          facturando = false;
-                                          accionMsg = _formatActionError(
-                                            'No se pudo emitir',
-                                            e,
-                                          );
-                                          accionError = true;
-                                        });
-                                      }
-                                    },
-                              child: Text(
-                                facturando
-                                    ? 'FACTURANDO...'
-                                    : 'REALIZAR FACTURA',
+                                      },
+                                child: Text(
+                                  facturando
+                                      ? 'FACTURANDO...'
+                                      : 'REALIZAR FACTURA',
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -3724,13 +3963,17 @@ class _FacturacionPageState extends ConsumerState<FacturacionQuadrumPage> {
     List<DatCatUsoModel> usos = const [];
     List<SucursalModel> sucursales = const [];
     try {
-      regimenes = await ref.read(datCatRegListProvider.future);
+      regimenes = await ref.read(
+        datCatRegListProvider('FACTURA_QUADRUM').future,
+      );
     } catch (_) {}
     try {
-      usos = await ref.read(datCatUsoListProvider.future);
+      usos = await ref.read(datCatUsoListProvider('FACTURA_QUADRUM').future);
     } catch (_) {}
     try {
-      sucursales = await ref.read(sucursalesListProvider.future);
+      sucursales = await ref.read(
+        sucursalesForFrontProvider('FACTURA_QUADRUM').future,
+      );
     } catch (_) {}
 
     final razonCtrl = TextEditingController(

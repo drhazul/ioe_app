@@ -25,25 +25,37 @@ class HomeModule {
 class HomeModulesResponse {
   final int roleId;
   final bool accesoTotal;
+  final bool isAdmin;
   final List<HomeModule> modulos;
 
   const HomeModulesResponse({
     required this.roleId,
     required this.accesoTotal,
+    this.isAdmin = false,
     required this.modulos,
   });
 
-  factory HomeModulesResponse.fromJson(Map<String, dynamic> json) => HomeModulesResponse(
+  factory HomeModulesResponse.fromJson(Map<String, dynamic> json) =>
+      HomeModulesResponse(
         roleId: (json['roleId'] as num).toInt(),
         accesoTotal: json['accesoTotal'] as bool,
+        isAdmin: json['isAdmin'] == true,
         modulos: (json['modulos'] as List<dynamic>)
-            .map((e) => HomeModule.fromJson(Map<String, dynamic>.from(e as Map)))
+            .map(
+              (e) => HomeModule.fromJson(Map<String, dynamic>.from(e as Map)),
+            )
             .toList(),
       );
 
-  factory HomeModulesResponse.fromMenu(List<dynamic> list) => HomeModulesResponse(
-        roleId: 0,
-        accesoTotal: false,
-        modulos: list.map((e) => HomeModule.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
-      );
+  factory HomeModulesResponse.fromMenu(
+    List<dynamic> list, {
+    bool isAdmin = false,
+  }) => HomeModulesResponse(
+    roleId: 0,
+    accesoTotal: false,
+    isAdmin: isAdmin,
+    modulos: list
+        .map((e) => HomeModule.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList(),
+  );
 }

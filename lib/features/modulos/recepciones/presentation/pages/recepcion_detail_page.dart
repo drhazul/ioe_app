@@ -7,6 +7,7 @@ import '../../../../../core/auth/auth_controller.dart';
 import '../../../../../core/dio_provider.dart';
 import '../../../punto_venta/cotizaciones/detalle_cot/jrq_api.dart';
 import '../../../punto_venta/cotizaciones/detalle_cot/jrq_models.dart';
+import '../../../../masterdata/access/access_models.dart';
 import '../../domain/recepciones_models.dart';
 import '../../providers/recepciones_provider.dart';
 
@@ -72,9 +73,46 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
     _isInventoryChief = roleId == _inventoryChiefRoleId;
     _isInventoryReviewer =
         _isInventoryChief || roleId == _inventoryAnalystRoleId;
-    _load();
-    _loadHierarchyDepartments();
+    _initializeWithReadPermission();
   }
+
+  Future<void> _initializeWithReadPermission() async {
+    try {
+      final permission = await ref.read(
+        recepcionesCrudPermissionProvider.future,
+      );
+      if (!mounted || !permission.canRead) return;
+      await _load();
+      if (mounted) await _loadHierarchyDepartments();
+    } catch (_) {
+      // build shows the permission lookup failure; no API request is made.
+    }
+  }
+
+  Future<bool> _hasCrudPermission({
+    bool create = false,
+    bool update = false,
+  }) async {
+    try {
+      final permission = await ref.read(
+        recepcionesCrudPermissionProvider.future,
+      );
+      return permission.canRead &&
+          (!create || permission.canCreate) &&
+          (!update || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  EffectiveFrontCrudPermission? get _crudPermissionNow =>
+      ref.read(recepcionesCrudPermissionProvider).asData?.value;
+
+  bool get _canCreateNow => _crudPermissionNow?.canCreate == true;
+  bool get _canUpdateNow => _crudPermissionNow?.canUpdate == true;
+
+  bool get _canCreateCurrentFlowNow =>
+      _canCreateNow && (!_isInventoryReviewer || _canUpdateNow);
 
   @override
   void dispose() {
@@ -96,6 +134,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _load() async {
+    if (!await _hasCrudPermission() || !mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -212,6 +251,40 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(recepcionesCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Recepción · O.C. ${widget.nped}')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (permissionAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Recepción · O.C. ${widget.nped}')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('No fue posible verificar permisos de Recepciones.'),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    ref.invalidate(recepcionesCrudPermissionProvider),
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (permissionAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Recepción · O.C. ${widget.nped}')),
+        body: const Center(
+          child: Text('No tienes permiso de consulta para Recepciones.'),
+        ),
+      );
+    }
     final order = _order;
     return PopScope(
       canPop: !_isBranchManager || _document != null,
@@ -353,6 +426,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Widget _capture(RecepcionOrden order) {
+    final canCapture = _canCreateCurrentFlowNow;
     if (_isBranchManager || _isInventoryReviewer) {
       return _branchCapture(order);
     }
@@ -414,6 +488,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                                 _quantityField(
                                   _received[row.idped]!,
                                   row.pendiente,
+                                  enabled: canCapture,
                                   onChanged: (value) {
                                     if ((_accepted[row.idped]?.text ?? '0') ==
                                         '0') {
@@ -427,6 +502,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                                 _quantityField(
                                   _accepted[row.idped]!,
                                   row.pendiente,
+                                  enabled: canCapture,
                                   onChanged: (_) => _scheduleDraftSave(),
                                 ),
                               ),
@@ -447,13 +523,15 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                                       child: Text('No aplica'),
                                     ),
                                   ],
-                                  onChanged: (value) {
-                                    setState(
-                                      () => _quality[row.idped] =
-                                          value ?? 'APROBADO',
-                                    );
-                                    _scheduleDraftSave();
-                                  },
+                                  onChanged: canCapture
+                                      ? (value) {
+                                          setState(
+                                            () => _quality[row.idped] =
+                                                value ?? 'APROBADO',
+                                          );
+                                          _scheduleDraftSave();
+                                        }
+                                      : null,
                                 ),
                               ),
                               if (order.puedeVerFinanciero)
@@ -477,6 +555,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Widget _branchCapture(RecepcionOrden order) {
+    final canCapture = _canCreateCurrentFlowNow;
     final allPending = order.detalle.where((row) => row.pendiente > 0).toList();
     final pending = allPending.where(_matchesHierarchyFilters).toList();
     final groups = _hierarchyGroups(pending);
@@ -506,7 +585,9 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilledButton.icon(
-                  onPressed: _loading ? null : () => _prepareCompletion(order),
+                  onPressed: _loading || !canCapture
+                      ? null
+                      : () => _prepareCompletion(order),
                   icon: const Icon(Icons.check_circle_outline),
                   label: Text(
                     _isInventoryChief
@@ -518,7 +599,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                 ),
                 if (_isBranchManager)
                   OutlinedButton.icon(
-                    onPressed: _loading
+                    onPressed: _loading || !_canCreateNow
                         ? null
                         : () => _rejectMerchandise(order),
                     icon: const Icon(Icons.cancel_outlined),
@@ -528,7 +609,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                     ),
                   ),
                 OutlinedButton.icon(
-                  onPressed: _loading
+                  onPressed: _loading || !canCapture
                       ? null
                       : () => allSelected
                             ? _clearRows(pending)
@@ -599,9 +680,11 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                             DataColumn(
                               label: Checkbox(
                                 value: allSelected,
-                                onChanged: (value) => value == true
-                                    ? _selectRows(pending)
-                                    : _clearRows(pending),
+                                onChanged: canCapture
+                                    ? (value) => value == true
+                                          ? _selectRows(pending)
+                                          : _clearRows(pending)
+                                    : null,
                               ),
                             ),
                             const DataColumn(label: Text('Pos.')),
@@ -645,8 +728,10 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                                 DataCell(
                                   Checkbox(
                                     value: _selectedItems.contains(row.idped),
-                                    onChanged: (value) =>
-                                        _toggleItem(row, value ?? false),
+                                    onChanged: canCapture
+                                        ? (value) =>
+                                              _toggleItem(row, value ?? false)
+                                        : null,
                                   ),
                                 ),
                                 DataCell(Text('${row.pos}')),
@@ -674,7 +759,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                                 DataCell(
                                   IconButton(
                                     tooltip: 'Editar recepción del artículo',
-                                    onPressed: _loading
+                                    onPressed: _loading || !canCapture
                                         ? null
                                         : () => _editBranchItem(row),
                                     icon: const Icon(Icons.edit_outlined),
@@ -862,12 +947,13 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   );
 
   Future<void> _loadHierarchyDepartments() async {
+    if (!await _hasCrudPermission() || !mounted) return;
     setState(() {
       _hierarchyLoading = true;
       _hierarchyError = null;
     });
     try {
-      final api = JrqApi(ref.read(dioProvider));
+      final api = JrqApi(ref.read(dioProvider), front: 'DAT_REC');
       final results = await Future.wait<dynamic>([
         api.fetchDepa(),
         api.fetchSubd(),
@@ -911,7 +997,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
       return;
     }
     await _loadHierarchyLevel(
-      () => JrqApi(ref.read(dioProvider)).fetchSubd(depa: value),
+      () => JrqApi(ref.read(dioProvider), front: 'DAT_REC').fetchSubd(depa: value),
       (items) => _subdItems = items,
       'SDEP',
     );
@@ -931,7 +1017,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
       return;
     }
     await _loadHierarchyLevel(
-      () => JrqApi(ref.read(dioProvider)).fetchClas(subd: value),
+      () => JrqApi(ref.read(dioProvider), front: 'DAT_REC').fetchClas(subd: value),
       (items) => _clasItems = items,
       'CLS',
     );
@@ -950,7 +1036,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
       return;
     }
     await _loadHierarchyLevel(
-      () => JrqApi(ref.read(dioProvider)).fetchScla(clas: value),
+      () => JrqApi(ref.read(dioProvider), front: 'DAT_REC').fetchScla(clas: value),
       (items) => _sclaItems = items,
       'SCLS',
     );
@@ -968,7 +1054,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
       return;
     }
     await _loadHierarchyLevel(
-      () => JrqApi(ref.read(dioProvider)).fetchScla2(scla: value),
+      () => JrqApi(ref.read(dioProvider), front: 'DAT_REC').fetchScla2(scla: value),
       (items) => _scla2Items = items,
       'SCLS2',
     );
@@ -1134,6 +1220,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                     width: 220,
                     child: DropdownButtonFormField<String>(
                       initialValue: _receiptType,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Tipo de recepción',
                         border: OutlineInputBorder(),
@@ -1164,6 +1251,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                     width: 220,
                     child: DropdownButtonFormField<String>(
                       initialValue: _documentType,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Documento',
                         border: OutlineInputBorder(),
@@ -1290,6 +1378,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Widget _captureForm(RecepcionOrden order) {
+    final canCapture = _canCreateCurrentFlowNow;
     return Card(
       margin: const EdgeInsets.all(12),
       child: Padding(
@@ -1315,11 +1404,13 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                   ),
                   DropdownMenuItem(value: 'RECHAZO', child: Text('Rechazo')),
                 ],
-                onChanged: (value) {
-                  setState(() => _receiptType = value ?? 'PARCIAL');
-                  if (value == 'TOTAL') _fillTotal(order);
-                  _scheduleDraftSave();
-                },
+                onChanged: canCapture
+                    ? (value) {
+                        setState(() => _receiptType = value ?? 'PARCIAL');
+                        if (value == 'TOTAL') _fillTotal(order);
+                        _scheduleDraftSave();
+                      }
+                    : null,
               ),
             ),
             SizedBox(
@@ -1342,16 +1433,19 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                     child: Text('Consignación'),
                   ),
                 ],
-                onChanged: (value) {
-                  setState(() => _documentType = value ?? 'PENDIENTE');
-                  _scheduleDraftSave();
-                },
+                onChanged: canCapture
+                    ? (value) {
+                        setState(() => _documentType = value ?? 'PENDIENTE');
+                        _scheduleDraftSave();
+                      }
+                    : null,
               ),
             ),
             SizedBox(
               width: 220,
               child: TextField(
                 controller: _folio,
+                enabled: canCapture,
                 onChanged: (_) => _scheduleDraftSave(),
                 decoration: const InputDecoration(
                   labelText: 'Folio factura/nota',
@@ -1363,6 +1457,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
               width: 190,
               child: TextField(
                 controller: _guide,
+                enabled: canCapture,
                 onChanged: (_) => _scheduleDraftSave(),
                 decoration: const InputDecoration(
                   labelText: 'Guía',
@@ -1374,6 +1469,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
               width: 320,
               child: TextField(
                 controller: _observations,
+                enabled: canCapture,
                 onChanged: (_) => _scheduleDraftSave(),
                 decoration: const InputDecoration(
                   labelText: 'Observaciones',
@@ -1389,6 +1485,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
 
   Widget _documentView(RecepcionOrden order, RecepcionDocumento document) {
     final status = document.resumen.estatus;
+    final canUpdate = _canUpdateNow;
     final hierarchyReview = _isInventoryChief && status == 'VALIDADO';
     final filteredDetails = hierarchyReview
         ? document.detalle.where(_matchesDocumentHierarchyFilters).toList()
@@ -1435,7 +1532,9 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Spacer(),
-                    if (_isInventoryChief && status == 'VALIDADO') ...[
+                    if (_isInventoryChief &&
+                        status == 'VALIDADO' &&
+                        canUpdate) ...[
                       OutlinedButton.icon(
                         onPressed: _loading
                             ? null
@@ -1576,7 +1675,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (status == 'RECEPCION_FISICA' && !_isBranchManager)
+            if (status == 'RECEPCION_FISICA' && !_isBranchManager && canUpdate)
               FilledButton.icon(
                 onPressed: _loading
                     ? null
@@ -1591,7 +1690,8 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
                 ),
               ),
             if ((status == 'VALIDADO' || status == 'PENDIENTE_AUTORIZACION') &&
-                document.puedeAutorizar) ...[
+                document.puedeAutorizar &&
+                canUpdate) ...[
               OutlinedButton.icon(
                 onPressed: _loading ? null : _reject,
                 icon: const Icon(Icons.cancel_outlined),
@@ -1651,7 +1751,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
       const DataColumn(label: Text('Sobrantes')),
     ],
     if (order.puedeVerFinanciero) const DataColumn(label: Text('Costo')),
-    if (_isInventoryChief && status == 'VALIDADO')
+    if (_isInventoryChief && status == 'VALIDADO' && _canUpdateNow)
       const DataColumn(label: Text('Acciones')),
   ];
 
@@ -1693,7 +1793,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
         ],
         if (order.puedeVerFinanciero)
           DataCell(Text('\$${_jsonNumber(row['costo']).toStringAsFixed(2)}')),
-        if (_isInventoryChief && status == 'VALIDADO')
+        if (_isInventoryChief && status == 'VALIDADO' && _canUpdateNow)
           DataCell(
             IconButton(
               tooltip: hasReceiptRow
@@ -1796,6 +1896,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _editDocumentData(RecepcionDocumento document) async {
+    if (!await _hasCrudPermission(update: true)) return;
     _receiptType = document.resumen.tipoRecepcion;
     _documentType = document.resumen.tipoDocumento ?? 'PENDIENTE';
     _setFoliosFromPersisted(document.resumen.folioDocumento ?? '');
@@ -1848,6 +1949,8 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
     RecepcionDocumento document,
     Map<String, dynamic> row,
   ) async {
+    if (!await _hasCrudPermission(update: true)) return;
+    if (!mounted) return;
     final controller = TextEditingController(
       text: _jsonNumber(row['costo']).toStringAsFixed(2),
     );
@@ -1970,12 +2073,14 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   Widget _quantityField(
     TextEditingController controller,
     double max, {
+    bool enabled = true,
     ValueChanged<String>? onChanged,
   }) => SizedBox(
     width: 105,
     child: TextField(
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      enabled: enabled,
       onChanged: onChanged,
       decoration: InputDecoration(
         isDense: true,
@@ -2024,6 +2129,10 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _editBranchItem(RecepcionOrdenDetalle row) async {
+    if (!await _hasCrudPermission(create: true, update: _isInventoryReviewer)) {
+      return;
+    }
+    if (!mounted) return;
     final received = TextEditingController(
       text: _received[row.idped]?.text ?? '0',
     );
@@ -2119,6 +2228,8 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _rejectMerchandise(RecepcionOrden order) async {
+    if (!await _hasCrudPermission(create: true)) return;
+    if (!mounted) return;
     final motive = TextEditingController();
     String? validation;
     final confirmed = await showDialog<bool>(
@@ -2191,6 +2302,10 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _prepareCompletion(RecepcionOrden order) async {
+    if (!await _hasCrudPermission(create: true, update: _isInventoryReviewer)) {
+      return;
+    }
+    if (!mounted) return;
     final unreviewed = order.detalle
         .where(
           (row) => row.pendiente > 0 && !_selectedItems.contains(row.idped),
@@ -2251,7 +2366,13 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   void _scheduleDraftSave() {
-    if (!_isBranchManager || _document != null || _order == null) return;
+    if (!_isBranchManager ||
+        !_canCreateNow ||
+        !_canUpdateNow ||
+        _document != null ||
+        _order == null) {
+      return;
+    }
     _draftDebounce?.cancel();
     _draftDebounce = Timer(
       const Duration(milliseconds: 600),
@@ -2261,6 +2382,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
 
   Future<bool> _flushDraft() async {
     if (!_isBranchManager || _document != null || _order == null) return true;
+    if (!await _hasCrudPermission(create: true, update: true)) return true;
     _draftDebounce?.cancel();
     final previous = _draftSaveInFlight;
     if (previous != null) {
@@ -2367,6 +2489,14 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _save(bool massive) async {
+    if (!await _hasCrudPermission(create: true, update: _isInventoryReviewer)) {
+      _snack(
+        _isInventoryReviewer
+            ? 'La recepción requiere permisos de Crear y Actualizar.'
+            : 'No tienes permiso para crear recepciones.',
+      );
+      return;
+    }
     if (_isBranchManager || _isInventoryReviewer) {
       final unreviewed = _order!.detalle.any(
         (row) => row.pendiente > 0 && !_selectedItems.contains(row.idped),
@@ -2480,6 +2610,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _accountDocument() async {
+    if (!await _hasCrudPermission(update: true)) return;
     var document = _document!;
     setState(() => _loading = true);
     try {
@@ -2504,6 +2635,7 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _action(String action, {bool closeOnSuccess = false}) async {
+    if (!await _hasCrudPermission(update: true)) return;
     final docrec = _document!.resumen.docrec;
     setState(() => _loading = true);
     try {
@@ -2527,6 +2659,8 @@ class _RecepcionDetailPageState extends ConsumerState<RecepcionDetailPage> {
   }
 
   Future<void> _reject() async {
+    if (!await _hasCrudPermission(update: true)) return;
+    if (!mounted) return;
     final controller = TextEditingController();
     String? validation;
     final accepted = await showDialog<bool>(

@@ -3,8 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:ioe_app/core/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/dio_provider.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
+import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/cotizaciones/cotizaciones_models.dart';
+
+final reqfBranchesProvider = FutureProvider.autoDispose<List<SucursalModel>>((ref) async {
+  final res = await ref.watch(dioProvider).get('/facturacion/reqf/sucursales');
+  return (res.data as List).map((row) => SucursalModel.fromJson(Map<String, dynamic>.from(row as Map))).toList();
+});
+
+final reqfPermissionProvider = effectiveFrontCrudPermissionProvider(
+  const EffectiveFrontCrudQuery(frontCode: 'REG_SINREQF', backendCode: 'facturacion'),
+);
 
 class FacturacionSreqfPageData {
   const FacturacionSreqfPageData({
@@ -258,6 +269,11 @@ class _FacturacionSREQFPageState extends ConsumerState<FacturacionSREQFPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
+    final permissions = ref.watch(reqfPermissionProvider);
+    if (permissions.isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (permissions.valueOrNull?.canRead != true) {
+      return Scaffold(appBar: AppBar(title: const Text('REQF')), body: const Center(child: Text('Sin acceso a folios REQF')));
+    }
     final foliosAsync = ref.watch(facturacionSreqfListProvider);
 
     return Scaffold(
@@ -297,7 +313,7 @@ class _FacturacionSREQFPageState extends ConsumerState<FacturacionSREQFPage> {
                   fcnmCtrl: _fcnmCtrl,
                   searchCtrl: _searchCtrl,
                   onMarkReqf: _markSelectedReqf,
-                  canMarkReqf: _canMarkReqf,
+                  canMarkReqf: permissions.valueOrNull?.canUpdate == true && _canMarkReqf,
                   markReqfLoading: _markingReqf,
                   onSucChanged: (value) =>
                       setState(() => _sucCtrl.text = value?.trim() ?? ''),
@@ -574,7 +590,7 @@ class _TopFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucAsync = ref.watch(sucursalesListProvider);
+    final sucAsync = ref.watch(reqfBranchesProvider);
     return Card(
       elevation: 0,
       child: Padding(

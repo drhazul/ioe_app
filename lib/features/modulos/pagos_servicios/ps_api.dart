@@ -1,3 +1,4 @@
+import '../operador_caja.dart';
 import 'package:dio/dio.dart';
 
 import 'ps_models.dart';
@@ -6,6 +7,19 @@ class PsApi {
   PsApi(this.dio);
 
   final Dio dio;
+
+  Future<List<OperadorCaja>> fetchOperadoresAlta() async {
+    final response = await dio.get('/ps/operadores-alta');
+    final items = (response.data as Map)['items'] as List;
+    return items.map((row) => OperadorCaja.fromJson(
+      Map<String, dynamic>.from(row as Map),
+    )).toList();
+  }
+
+  Future<Map<String, dynamic>> fetchBranchOptions() async {
+    final response = await dio.get('/ps/sucursales');
+    return Map<String, dynamic>.from(response.data as Map);
+  }
 
   Future<List<Map<String, dynamic>>> fetchCreditosContexto(String idFol) async {
     final res = await dio.get(
@@ -22,7 +36,9 @@ class PsApi {
     String esta = 'ALL',
     String? search,
   }) async {
-    final normalizedEsta = esta.trim().isEmpty ? 'ALL' : esta.trim().toUpperCase();
+    final normalizedEsta = esta.trim().isEmpty
+        ? 'ALL'
+        : esta.trim().toUpperCase();
     final res = await dio.get(
       '/ps/folios',
       queryParameters: {
@@ -45,9 +61,8 @@ class PsApi {
 
     return items
         .map(
-          (item) => PsFolioItem.fromJson(
-            Map<String, dynamic>.from(item as Map),
-          ),
+          (item) =>
+              PsFolioItem.fromJson(Map<String, dynamic>.from(item as Map)),
         )
         .toList();
   }
@@ -70,7 +85,9 @@ class PsApi {
 
   Future<PsDetalleResponse> fetchDetalle(String idFol) async {
     final res = await dio.get('/ps/folios/$idFol');
-    return PsDetalleResponse.fromJson(Map<String, dynamic>.from(res.data as Map));
+    return PsDetalleResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
   }
 
   Future<Map<String, dynamic>> addService({
@@ -94,7 +111,9 @@ class PsApi {
         if ((folio ?? '').trim().isNotEmpty) 'folio': folio!.trim(),
       },
     );
-    return PsAdeudosResponse.fromJson(Map<String, dynamic>.from(res.data as Map));
+    return PsAdeudosResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
   }
 
   Future<List<Map<String, dynamic>>> fetchAdeudosFolioDetalle({
@@ -102,7 +121,9 @@ class PsApi {
     required String idFol,
   }) async {
     final encodedFol = Uri.encodeComponent(idFol.trim());
-    final res = await dio.get('/ps/clientes/$client/adeudos/$encodedFol/detalle');
+    final res = await dio.get(
+      '/ps/clientes/$client/adeudos/$encodedFol/detalle',
+    );
     final data = Map<String, dynamic>.from(res.data as Map);
     final items = (data['items'] as List?) ?? const [];
     return items.map((row) => Map<String, dynamic>.from(row as Map)).toList();
@@ -122,9 +143,8 @@ class PsApi {
 
     return items
         .map(
-          (item) => PsClienteItem.fromJson(
-            Map<String, dynamic>.from(item as Map),
-          ),
+          (item) =>
+              PsClienteItem.fromJson(Map<String, dynamic>.from(item as Map)),
         )
         .toList();
   }
@@ -147,10 +167,7 @@ class PsApi {
   }) async {
     final res = await dio.post(
       '/ps/folios/$idFol/ticket/reference/folio',
-      data: {
-        'art': art.trim(),
-        'idFolRef': idFolRef.trim(),
-      },
+      data: {'art': art.trim(), 'idFolRef': idFolRef.trim()},
     );
     return Map<String, dynamic>.from(res.data as Map);
   }
@@ -162,10 +179,7 @@ class PsApi {
   }) async {
     final res = await dio.post(
       '/ps/folios/$idFol/ticket/reference/gasto',
-      data: {
-        'art': art.trim(),
-        'refGasto': refGasto.trim(),
-      },
+      data: {'art': art.trim(), 'refGasto': refGasto.trim()},
     );
     return Map<String, dynamic>.from(res.data as Map);
   }
@@ -177,18 +191,12 @@ class PsApi {
   }) async {
     final res = await dio.put(
       '/ps/folios/$idFol/ticket/pvta',
-      data: {
-        'art': art.trim(),
-        'pvta': pvta,
-      },
+      data: {'art': art.trim(), 'pvta': pvta},
     );
     return Map<String, dynamic>.from(res.data as Map);
   }
 
-  Future<void> deleteLine({
-    required String idFol,
-    required String art,
-  }) async {
+  Future<void> deleteLine({required String idFol, required String art}) async {
     await dio.delete(
       '/ps/folios/$idFol/ticket/line',
       data: {'art': art.trim()},
@@ -234,7 +242,7 @@ class PsApi {
     bool includeInactive = false,
   }) async {
     final res = await dio.get(
-      '/dat-form',
+      '/dat-form/consulta/PV_CAJAS',
       queryParameters: {if (includeInactive) 'includeInactive': 'true'},
     );
     final data = res.data;
@@ -256,7 +264,9 @@ class PsApi {
     final res = await dio.post(
       '/ps/folios/$idFol/finalizar',
       data: {
-        'formas': formas.map((item) => item.toFinalizeJson()).toList(growable: false),
+        'formas': formas
+            .map((item) => item.toFinalizeJson())
+            .toList(growable: false),
       },
     );
     return Map<String, dynamic>.from(res.data as Map);

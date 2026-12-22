@@ -4,9 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/excel_exporter.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 
 import 'ordenes_trabajo_models.dart';
 import 'ordenes_trabajo_providers.dart';
+
+const _mermasAutorizadasPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAO_MERMA_AUTORIZADAS',
+  backendCode: 'mermas-autorizadas',
+);
 
 class MermasAutorizadasPage extends ConsumerStatefulWidget {
   const MermasAutorizadasPage({super.key});
@@ -65,7 +72,9 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
 
   Future<void> _loadSucursales() async {
     try {
-      final items = await ref.read(ordenesTrabajoApiProvider).fetchSucursales();
+      final items = await ref
+          .read(ordenesTrabajoApiProvider)
+          .fetchSucursales(frontCode: 'DAT_JAO_MERMA_AUTORIZADAS');
       items.sort((a, b) => a.suc.toUpperCase().compareTo(b.suc.toUpperCase()));
       if (mounted) setState(() => _sucursales = items);
     } catch (_) {
@@ -74,6 +83,7 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
   }
 
   Future<void> _load({int? page}) async {
+    if (!_canRead) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -125,7 +135,7 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
   }
 
   Future<void> _exportExcel() async {
-    if (_exporting) return;
+    if (_exporting || !_canRead) return;
     setState(() => _exporting = true);
     try {
       final bytes = await ref
@@ -161,6 +171,7 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
   }
 
   Future<void> _loadFilterOptions(String? suc) async {
+    if (!_canRead) return;
     final requestKey = (suc ?? '').trim().toUpperCase();
     if (!_filterOptionsRequestsInFlight.add(requestKey)) return;
     try {
@@ -192,9 +203,33 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
   }
 
   void _applyFilters() {
+    if (!_canRead) return;
     setState(() => _hasSearched = true);
     _load(page: 1);
   }
+
+  bool get _canRead =>
+      ref
+          .read(
+            effectiveFrontCrudPermissionProvider(
+              _mermasAutorizadasPermissionQuery,
+            ),
+          )
+          .valueOrNull
+          ?.canRead ==
+      true;
+
+  Widget _permissionScaffold(Widget body) => Scaffold(
+    appBar: AppBar(
+      leading: IconButton(
+        tooltip: 'Regresar',
+        onPressed: () => context.go('/'),
+        icon: const Icon(Icons.arrow_back),
+      ),
+      title: const Text('Mermas autorizadas de Taller'),
+    ),
+    body: Center(child: body),
+  );
 
   void _clearFilters() {
     setState(() {
@@ -344,6 +379,20 @@ class _MermasAutorizadasPageState extends ConsumerState<MermasAutorizadasPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(
+      effectiveFrontCrudPermissionProvider(
+        _mermasAutorizadasPermissionQuery,
+      ),
+    );
+    if (permission.isLoading) {
+      return _permissionScaffold(const CircularProgressIndicator());
+    }
+    if (permission.valueOrNull?.canRead != true) {
+      return _permissionScaffold(
+        const Text('No tienes permiso de lectura para Mermas autorizadas.'),
+      );
+    }
+
     final pages = (_total / _pageSize).ceil().clamp(1, 999999);
     return Scaffold(
       appBar: AppBar(

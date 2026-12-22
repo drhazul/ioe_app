@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../../core/api_error.dart';
+import '../../../../masterdata/access/access_models.dart';
 import '../../data/devolucion_proveedor_api.dart';
 import '../../domain/devolucion_proveedor_models.dart';
 import '../../providers/devolucion_proveedor_providers.dart';
@@ -55,6 +56,7 @@ class _DevolucionProveedorDetailPageState
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(devProvdCrudPermissionProvider);
     final state = ref.watch(devDocumentProvider(widget.doc));
     return Scaffold(
       appBar: AppBar(
@@ -76,19 +78,37 @@ class _DevolucionProveedorDetailPageState
           ),
         ],
       ),
-      body: state.when(
+      body: permissionAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: Text(
-            apiErrorMessage(e, fallback: 'No fue posible abrir la devolución.'),
+            apiErrorMessage(
+              e,
+              fallback: 'No fue posible verificar permisos de devoluciones.',
+            ),
           ),
         ),
-        data: _content,
+        data: (permission) => !permission.canRead
+            ? const Center(
+                child: Text('No tienes permiso de lectura para devoluciones.'),
+              )
+            : state.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, _) => Center(
+                  child: Text(
+                    apiErrorMessage(
+                      e,
+                      fallback: 'No fue posible abrir la devolución.',
+                    ),
+                  ),
+                ),
+                data: (doc) => _content(doc, permission),
+              ),
       ),
     );
   }
 
-  Widget _content(DevDocument doc) {
+  Widget _content(DevDocument doc, EffectiveFrontCrudPermission permission) {
     // Una selección representa los detalles que ya fueron capturados. Al
     // regresar a un documento se reconstruye desde la información persistida.
     if (doc.oc.trim().isNotEmpty || doc.receipt.trim().isNotEmpty) {
@@ -104,16 +124,16 @@ class _DevolucionProveedorDetailPageState
           children: [
             _summary(doc),
             const SizedBox(height: 12),
-            _actions(doc),
+            _actions(doc, permission),
             const SizedBox(height: 12),
             _searchFilters(doc),
             const SizedBox(height: 12),
-            _sourceSection(doc),
+            _sourceSection(doc, permission),
             if (doc.oc.trim().isEmpty &&
                 doc.receipt.trim().isEmpty &&
                 doc.details.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _detailsTable(doc),
+              _detailsTable(doc, permission),
             ],
             const SizedBox(height: 12),
             const SizedBox(height: 60),
@@ -273,10 +293,12 @@ class _DevolucionProveedorDetailPageState
     ),
   );
 
-  Widget _actions(DevDocument doc) {
+  Widget _actions(DevDocument doc, EffectiveFrontCrudPermission permission) {
     final actions = <Widget>[];
     if (doc.status == 'BORRADOR') {
-      if (doc.oc.trim().isEmpty && doc.receipt.trim().isEmpty) {
+      if (permission.canCreate &&
+          doc.oc.trim().isEmpty &&
+          doc.receipt.trim().isEmpty) {
         actions.add(
           FilledButton.icon(
             onPressed: () => _addItem(doc),
@@ -295,40 +317,52 @@ class _DevolucionProveedorDetailPageState
       final hasSelected = doc.oc.trim().isEmpty && doc.receipt.trim().isEmpty
           ? doc.details.isNotEmpty
           : _selectedSourceItems.isNotEmpty;
-      actions.add(
-        OutlinedButton.icon(
-          onPressed: () => _addDocumentEvidence(doc),
-          icon: const Icon(Icons.add_a_photo_outlined),
-          label: Text(
-            doc.details.any((detail) => detail.evidenceCount > 0)
-                ? 'Cambiar evidencia'
-                : 'Agregar evidencia',
+      if (permission.canCreate && permission.canUpdate) {
+        actions.add(
+          OutlinedButton.icon(
+            onPressed: () => _addDocumentEvidence(doc),
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: Text(
+              doc.details.any((detail) => detail.evidenceCount > 0)
+                  ? 'Cambiar evidencia'
+                  : 'Agregar evidencia',
+            ),
           ),
-        ),
-      );
-      actions.add(
-        FilledButton.icon(
-          onPressed: doc.details.isEmpty || !hasSelected
-              ? null
-              : () => _confirmAction(
-                  doc,
-                  'solicitar',
-                  'Enviar a autorización',
-                  'Se validará disponibilidad y se reservarán las cantidades.',
-                  closeOnSuccess: true,
-                ),
-          icon: const Icon(Icons.send),
-          label: const Text('Enviar a autorización'),
-        ),
-      );
-      actions.add(
-        OutlinedButton.icon(
-          onPressed: () =>
-              _reasonAction(doc, 'cancelar', 'Cancelar devolución'),
-          icon: const Icon(Icons.cancel_outlined),
-          label: const Text('Cancelar'),
-        ),
-      );
+        );
+      }
+      if (permission.canUpdate) {
+        final unselectedDetails =
+            doc.oc.trim().isEmpty && doc.receipt.trim().isEmpty
+            ? const <DevDetail>[]
+            : doc.details
+                  .where((detail) => !_selectedSourceItems.contains(detail.art))
+                  .toList();
+        if (unselectedDetails.isEmpty || permission.canDelete) {
+          actions.add(
+            FilledButton.icon(
+              onPressed: doc.details.isEmpty || !hasSelected
+                  ? null
+                  : () => _confirmAction(
+                      doc,
+                      'solicitar',
+                      'Enviar a autorización',
+                      'Se validará disponibilidad y se reservarán las cantidades.',
+                      closeOnSuccess: true,
+                    ),
+              icon: const Icon(Icons.send),
+              label: const Text('Enviar a autorización'),
+            ),
+          );
+        }
+        actions.add(
+          OutlinedButton.icon(
+            onPressed: () =>
+                _reasonAction(doc, 'cancelar', 'Cancelar devolución'),
+            icon: const Icon(Icons.cancel_outlined),
+            label: const Text('Cancelar'),
+          ),
+        );
+      }
     }
     if (doc.status != 'BORRADOR') {
       actions.add(
@@ -346,7 +380,10 @@ class _DevolucionProveedorDetailPageState
 
   // Kept as a reusable table renderer for future detail-only views.
   // ignore: unused_element
-  Widget _detailsTable(DevDocument doc) => Card(
+  Widget _detailsTable(
+    DevDocument doc,
+    EffectiveFrontCrudPermission permission,
+  ) => Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: SingleChildScrollView(
@@ -396,20 +433,22 @@ class _DevolucionProveedorDetailPageState
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: 'Editar artículo',
-                        onPressed: doc.editable
-                            ? () => _editItem(doc, detail)
-                            : null,
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                      IconButton(
-                        tooltip: 'Eliminar artículo',
-                        onPressed: doc.editable
-                            ? () => _removeItem(doc, detail)
-                            : null,
-                        icon: const Icon(Icons.delete_outline),
-                      ),
+                      if (permission.canUpdate)
+                        IconButton(
+                          tooltip: 'Editar artículo',
+                          onPressed: doc.editable
+                              ? () => _editItem(doc, detail)
+                              : null,
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      if (permission.canDelete)
+                        IconButton(
+                          tooltip: 'Eliminar artículo',
+                          onPressed: doc.editable
+                              ? () => _removeItem(doc, detail)
+                              : null,
+                          icon: const Icon(Icons.delete_outline),
+                        ),
                     ],
                   ),
                 ),
@@ -428,7 +467,10 @@ class _DevolucionProveedorDetailPageState
     return '${value.year}-$month-$day';
   }
 
-  Widget _sourceSection(DevDocument doc) {
+  Widget _sourceSection(
+    DevDocument doc,
+    EffectiveFrontCrudPermission permission,
+  ) {
     final order = doc.oc.trim();
     final receipt = doc.receipt.trim();
     if (order.isEmpty && receipt.isEmpty) {
@@ -438,9 +480,14 @@ class _DevolucionProveedorDetailPageState
     if (_sourceKey != key) {
       _sourceKey = key;
       _sourcePage = 1;
-      _sourceFuture = ref
-          .read(devolucionProveedorApiProvider)
-          .sourceDocument(order: order, receipt: receipt);
+      _sourceFuture = () async {
+        await requireDevProvdPermissions(
+          ref.read(devProvdCrudPermissionProvider.future),
+        );
+        return ref
+            .read(devolucionProveedorApiProvider)
+            .sourceDocument(order: order, receipt: receipt);
+      }();
     }
     return FutureBuilder<DevSourceDocument>(
       future: _sourceFuture,
@@ -556,7 +603,15 @@ class _DevolucionProveedorDetailPageState
                                         item.art,
                                       ),
                                     ),
-                                onChanged: doc.status == 'BORRADOR' && !_working
+                                onChanged:
+                                    doc.status == 'BORRADOR' &&
+                                        !_working &&
+                                        (pageItems.every(
+                                              (item) => _selectedSourceItems
+                                                  .contains(item.art),
+                                            )
+                                            ? permission.canDelete
+                                            : permission.canCreate)
                                     ? (value) => _setSourceItemsSelected(
                                         doc,
                                         pageItems,
@@ -608,6 +663,12 @@ class _DevolucionProveedorDetailPageState
                             final selected = _selectedSourceItems.contains(
                               item.art,
                             );
+                            final canToggleSelection = selected
+                                ? permission.canDelete
+                                : permission.canCreate;
+                            final canEditItem = captured == null
+                                ? permission.canCreate
+                                : permission.canUpdate;
                             return DataRow(
                               cells: [
                                 DataCell(
@@ -616,7 +677,9 @@ class _DevolucionProveedorDetailPageState
                                       item.art,
                                     ),
                                     onChanged:
-                                        doc.status == 'BORRADOR' && !_working
+                                        doc.status == 'BORRADOR' &&
+                                            !_working &&
+                                            canToggleSelection
                                         ? (value) => _setSourceItemsSelected(
                                             doc,
                                             [item],
@@ -664,6 +727,7 @@ class _DevolucionProveedorDetailPageState
                                   GestureDetector(
                                     onTap:
                                         doc.status == 'BORRADOR' &&
+                                            canEditItem &&
                                             (captured != null ||
                                                 _selectedSourceItems.contains(
                                                   item.art,
@@ -676,6 +740,7 @@ class _DevolucionProveedorDetailPageState
                                       Icons.edit_outlined,
                                       color:
                                           doc.status == 'BORRADOR' &&
+                                              canEditItem &&
                                               (captured != null ||
                                                   _selectedSourceItems.contains(
                                                     item.art,
@@ -738,6 +803,7 @@ class _DevolucionProveedorDetailPageState
               evidenceMimeType: data.evidence?.mimeType,
               evidenceContent: data.evidence?.content,
             ),
+        canCreate: true,
       );
       if (saved) await _syncSelections(doc);
     } catch (e) {
@@ -768,27 +834,31 @@ class _DevolucionProveedorDetailPageState
         );
       }
 
-      final saved = await _run(() async {
-        var updated = doc;
-        for (final item in uniqueItems) {
-          final captured = capturedByArticle[item.art];
-          if (selected && captured == null) {
-            final quantity = item.pending > 0
-                ? item.pending
-                : (item.received > 0 ? item.received : item.ordered);
-            if (quantity <= 0) continue;
-            updated = await api.addDetail(
-              doc.doc,
-              article: item.toArticle(),
-              quantity: quantity,
-              reason: reasons.first.id,
-            );
-          } else if (!selected && captured != null) {
-            updated = await api.removeDetail(doc.doc, captured.idpd);
+      final saved = await _run(
+        () async {
+          var updated = doc;
+          for (final item in uniqueItems) {
+            final captured = capturedByArticle[item.art];
+            if (selected && captured == null) {
+              final quantity = item.pending > 0
+                  ? item.pending
+                  : (item.received > 0 ? item.received : item.ordered);
+              if (quantity <= 0) continue;
+              updated = await api.addDetail(
+                doc.doc,
+                article: item.toArticle(),
+                quantity: quantity,
+                reason: reasons.first.id,
+              );
+            } else if (!selected && captured != null) {
+              updated = await api.removeDetail(doc.doc, captured.idpd);
+            }
           }
-        }
-        return updated;
-      });
+          return updated;
+        },
+        canCreate: selected,
+        canDelete: !selected,
+      );
       if (!saved || !mounted) return;
       setState(() {
         if (selected) {
@@ -821,12 +891,17 @@ class _DevolucionProveedorDetailPageState
             mimeType: mime,
             content: 'data:$mime;base64,${base64Encode(file.bytes!)}',
           ),
+      canCreate: true,
+      canUpdate: true,
     );
   }
 
   Future<void> _showDocumentEvidence(DevDocument doc) async {
     setState(() => _working = true);
     try {
+      await requireDevProvdPermissions(
+        ref.read(devProvdCrudPermissionProvider.future),
+      );
       final items = await ref
           .read(devolucionProveedorApiProvider)
           .documentEvidences(doc.doc);
@@ -879,7 +954,7 @@ class _DevolucionProveedorDetailPageState
               );
         }
         return result!;
-      });
+      }, canCreate: true);
       if (saved) await _syncSelections(doc);
     } catch (e) {
       _error(e);
@@ -911,6 +986,7 @@ class _DevolucionProveedorDetailPageState
         () => ref
             .read(devolucionProveedorApiProvider)
             .removeDetail(doc.doc, detail.idpd),
+        canDelete: true,
       );
     }
   }
@@ -954,6 +1030,7 @@ class _DevolucionProveedorDetailPageState
           lot: data.lot,
           expiration: data.expiration,
         ),
+        canUpdate: true,
       );
     } catch (e) {
       _error(e);
@@ -1007,30 +1084,36 @@ class _DevolucionProveedorDetailPageState
         ) ??
         false;
     if (ok) {
-      final success = await _run(() async {
-        if (action == 'solicitar') {
-          final unselected = doc.oc.trim().isEmpty && doc.receipt.trim().isEmpty
-              ? <DevDetail>[]
-              : doc.details
-                    .where(
-                      (detail) => !_selectedSourceItems.contains(detail.art),
-                    )
-                    .toList();
-          if (unselected.isEmpty) {
-            return ref
-                .read(devolucionProveedorApiProvider)
-                .action(doc.doc, action);
+      final unselected =
+          action == 'solicitar' &&
+              (doc.oc.trim().isNotEmpty || doc.receipt.trim().isNotEmpty)
+          ? doc.details
+                .where((detail) => !_selectedSourceItems.contains(detail.art))
+                .toList()
+          : const <DevDetail>[];
+      final success = await _run(
+        () async {
+          if (action == 'solicitar') {
+            if (unselected.isEmpty) {
+              return ref
+                  .read(devolucionProveedorApiProvider)
+                  .action(doc.doc, action);
+            }
+            DevDocument? updated;
+            for (final detail in unselected) {
+              updated = await ref
+                  .read(devolucionProveedorApiProvider)
+                  .removeDetail(doc.doc, detail.idpd);
+            }
+            return updated!;
           }
-          DevDocument? updated;
-          for (final detail in unselected) {
-            updated = await ref
-                .read(devolucionProveedorApiProvider)
-                .removeDetail(doc.doc, detail.idpd);
-          }
-          return updated!;
-        }
-        return ref.read(devolucionProveedorApiProvider).action(doc.doc, action);
-      });
+          return ref
+              .read(devolucionProveedorApiProvider)
+              .action(doc.doc, action);
+        },
+        canUpdate: true,
+        canDelete: unselected.isNotEmpty,
+      );
       if (success && closeOnSuccess && mounted) {
         context.go('/modulos/devoluciones-proveedor');
       }
@@ -1073,13 +1156,25 @@ class _DevolucionProveedorDetailPageState
         () => ref
             .read(devolucionProveedorApiProvider)
             .action(doc.doc, action, reason: reason),
+        canUpdate: true,
       );
     }
   }
 
-  Future<bool> _run(Future<DevDocument> Function() operation) async {
+  Future<bool> _run(
+    Future<DevDocument> Function() operation, {
+    bool canCreate = false,
+    bool canUpdate = false,
+    bool canDelete = false,
+  }) async {
     setState(() => _working = true);
     try {
+      await requireDevProvdPermissions(
+        ref.read(devProvdCrudPermissionProvider.future),
+        canCreate: canCreate,
+        canUpdate: canUpdate,
+        canDelete: canDelete,
+      );
       await operation();
       ref.invalidate(devDocumentProvider(widget.doc));
       ref.invalidate(devDocumentsProvider);

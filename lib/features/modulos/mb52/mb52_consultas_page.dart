@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/core/auth/auth_controller.dart';
+import 'package:ioe_app/core/auth/auth_state.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/catalogo/datart_models.dart';
 import 'package:ioe_app/features/modulos/catalogo/datart_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/cotizaciones/detalle_cot/jrq_models.dart';
@@ -44,7 +45,22 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
   }
 
   void _buscar() {
-    final selectedSucs = _normalizeList(ref.read(mb52SelectedSucsProvider));
+    final sucursalesAsync = ref.read(mb52SucursalesProvider);
+    final sucursales = sucursalesAsync.asData?.value ?? const <SucursalModel>[];
+    final allowedSucs = _sucursalCodes(sucursales);
+    final selectedSucs = _normalizeList(ref.read(mb52SelectedSucsProvider))
+        .where(allowedSucs.contains)
+        .toList();
+    if (!sucursalesAsync.hasValue ||
+        sucursalesAsync.isLoading ||
+        sucursalesAsync.hasError) {
+      _showSnack('No se pudieron confirmar sucursales autorizadas.');
+      return;
+    }
+    if (selectedSucs.isEmpty) {
+      _showSnack('Selecciona al menos una sucursal autorizada.');
+      return;
+    }
     final selectedArts = _normalizeList(ref.read(mb52SelectedArtsProvider));
     final selectedAlmacenes = _normalizeList(ref.read(mb52SelectedAlmacenesProvider));
 
@@ -69,7 +85,19 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
       ref.read(mb52SelectedSucsProvider.notifier).state = const [];
       ref.read(mb52SelectedArtsProvider.notifier).state = const [];
       ref.read(mb52SelectedAlmacenesProvider.notifier).state = const [];
+      ref.read(mb52FiltrosProvider.notifier).state = const Mb52Filtros();
     }
+  }
+
+  List<String> _sucursalCodes(List<SucursalModel> sucursales) {
+    final codes = <String>[];
+    for (final sucursal in sucursales) {
+      final code = sucursal.suc.trim();
+      if (code.isNotEmpty && !codes.contains(code)) {
+        codes.add(code);
+      }
+    }
+    return codes;
   }
 
   List<String> _normalizeList(List<String> list) {
@@ -190,7 +218,7 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
     required List<String> selected,
     required ValueChanged<List<String>> onApply,
   }) async {
-    final api = ref.read(datArtApiProvider);
+    final api = ref.read(datArtConsumerApiProvider('DAT_JAA_MB52'));
     final searchCtrl = TextEditingController();
     final sphCtrl = TextEditingController();
     final cylCtrl = TextEditingController();
@@ -375,11 +403,11 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
               title: const Text('Seleccionar artículos'),
               content: Consumer(
                 builder: (context, ref, _) {
-                  final depaAsync = ref.watch(jrqDepaListProvider);
-                  final subdAsync = ref.watch(jrqSubdListProvider(selectedDepa));
-                  final clasAsync = ref.watch(jrqClasListProvider(selectedSubd));
-                  final sclaAsync = ref.watch(jrqSclaListProvider(selectedClas));
-                  final scla2Async = ref.watch(jrqScla2ListProvider(selectedScla));
+                  final depaAsync = ref.watch(jrqDepaListProvider('DAT_JAA_MB52'));
+                  final subdAsync = ref.watch(jrqSubdListProvider(('DAT_JAA_MB52', selectedDepa)));
+                  final clasAsync = ref.watch(jrqClasListProvider(('DAT_JAA_MB52', selectedSubd)));
+                  final sclaAsync = ref.watch(jrqSclaListProvider(('DAT_JAA_MB52', selectedClas)));
+                  final scla2Async = ref.watch(jrqScla2ListProvider(('DAT_JAA_MB52', selectedScla)));
 
                   Widget buildDropdown<T>({
                     required String label,
@@ -682,12 +710,22 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthState>(authControllerProvider, (previous, next) {
+      if (previous == null ||
+          (previous.isAuthenticated == next.isAuthenticated &&
+              previous.userId == next.userId)) {
+        return;
+      }
+      _resetFilters();
+      ref.invalidate(mb52SucursalesProvider);
+    });
+
     ref.listen<AsyncValue<List<DatAlmacenModel>>>(mb52AlmacenCatalogProvider, (prev, next) {
       if (next.hasError && !(prev?.hasError ?? false)) {
         _showSnack('Error almacenes: ${apiErrorMessage(next.error!)}');
       }
     });
-    ref.listen<AsyncValue<List<SucursalModel>>>(sucursalesListProvider, (prev, next) {
+    ref.listen<AsyncValue<List<SucursalModel>>>(mb52SucursalesProvider, (prev, next) {
       if (next.hasError && !(prev?.hasError ?? false)) {
         _showSnack('Error sucursales: ${apiErrorMessage(next.error!)}');
       }
@@ -703,7 +741,7 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
     });
 
     final almacenesAsync = ref.watch(mb52AlmacenCatalogProvider);
-    final sucursalesAsync = ref.watch(sucursalesListProvider);
+    final sucursalesAsync = ref.watch(mb52SucursalesProvider);
     final selectedSucs = ref.watch(mb52SelectedSucsProvider);
     final selectedArts = ref.watch(mb52SelectedArtsProvider);
     final selectedAlmacenes = ref.watch(mb52SelectedAlmacenesProvider);
@@ -711,10 +749,20 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
     final almacenes = almacenesAsync.asData?.value ?? const <DatAlmacenModel>[];
     final sucursales = sucursalesAsync.asData?.value ?? const <SucursalModel>[];
 
-    final sucSelected = selectedSucs.isNotEmpty ? selectedSucs.first : null;
+    final sucCodes = _sucursalCodes(sucursales);
+    final selectedAuthorizedSucs = selectedSucs.where(sucCodes.contains).toList();
+    final allSucsSelected = sucCodes.isNotEmpty &&
+        selectedAuthorizedSucs.length == sucCodes.length &&
+        sucCodes.every(selectedAuthorizedSucs.contains);
+    final sucSelected = selectedAuthorizedSucs.isEmpty ||
+            (selectedAuthorizedSucs.length > 1 && !allSucsSelected)
+        ? ''
+        : allSucsSelected
+            ? null
+            : selectedAuthorizedSucs.first;
     final almacenSelected = selectedAlmacenes.isNotEmpty ? selectedAlmacenes.first : null;
 
-    final sucValue = sucursales.any((s) => s.suc == sucSelected) ? sucSelected : null;
+    final sucValue = sucSelected;
     final almacenValue = almacenes.any((a) => a.almacen == almacenSelected) ? almacenSelected : null;
 
     final almacenHelper = almacenesAsync.isLoading
@@ -736,7 +784,8 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
             tooltip: 'Refrescar catálogos',
             onPressed: () {
               ref.invalidate(mb52AlmacenCatalogProvider);
-              ref.invalidate(sucursalesListProvider);
+              ref.read(mb52SelectedSucsProvider.notifier).state = const [];
+              ref.invalidate(mb52SucursalesProvider);
             },
             icon: const Icon(Icons.refresh),
           ),
@@ -801,7 +850,18 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
                               ),
                             ),
                             items: [
-                              const DropdownMenuItem<String?>(value: null, child: Text('Todas')),
+                              DropdownMenuItem<String?>(
+                                value: '',
+                                child: Text(
+                                  selectedAuthorizedSucs.length > 1 && !allSucsSelected
+                                      ? '${selectedAuthorizedSucs.length} sucursales seleccionadas'
+                                      : 'Selecciona sucursal',
+                                ),
+                              ),
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('Todas autorizadas'),
+                              ),
                               for (final s in sucursales)
                                 if (s.suc.trim().isNotEmpty)
                                   DropdownMenuItem<String?>(
@@ -809,11 +869,15 @@ class _Mb52ConsultasPageState extends ConsumerState<Mb52ConsultasPage> {
                                     child: Text(_sucLabel(s), overflow: TextOverflow.ellipsis),
                                   ),
                             ],
-                            onChanged: sucursalesAsync.isLoading
+                            onChanged: sucursalesAsync.isLoading || sucursales.isEmpty
                                 ? null
                                 : (value) {
                                     ref.read(mb52SelectedSucsProvider.notifier).state =
-                                        value == null ? const [] : [value];
+                                        value == null
+                                        ? sucCodes
+                                        : value.isEmpty
+                                            ? const []
+                                            : [value];
                                   },
                           ),
                         ),

@@ -1,8 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/dio_provider.dart';
 
+import '../access/access_providers.dart';
 import 'access_reg_suc_api.dart';
 import 'access_reg_suc_models.dart';
+
+void invalidateBranchAssignments(ProviderContainer container) {
+  container.invalidate(accessRegSucListProvider);
+  container.invalidate(accessRegSucProvider);
+  // Los catálogos y resultados con alcance observan el permiso efectivo.
+  container.invalidate(effectiveFrontCrudPermissionProvider);
+}
 
 final accessRegSucApiProvider = Provider<AccessRegSucApi>(
   (ref) => AccessRegSucApi(ref.read(dioProvider)),

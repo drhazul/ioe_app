@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'access_reg_suc_models.dart';
 import 'access_reg_suc_providers.dart';
+import '../access/access_policy.dart';
 
 class AccessRegSucFormPage extends ConsumerStatefulWidget {
   const AccessRegSucFormPage({super.key, this.modulo, this.usuario, this.suc});
@@ -40,6 +40,7 @@ class _AccessRegSucFormPageState extends ConsumerState<AccessRegSucFormPage> {
     final row = await ref
         .read(accessRegSucApiProvider)
         .fetchOne(widget.modulo!, widget.usuario!, widget.suc!);
+    if (!mounted) return;
     _moduloCtrl.text = row.modulo;
     _usuarioCtrl.text = row.usuario;
     _sucCtrl.text = row.suc;
@@ -55,8 +56,11 @@ class _AccessRegSucFormPageState extends ConsumerState<AccessRegSucFormPage> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!canWriteAccess(context) || !_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final api = container.read(accessRegSucApiProvider);
+    var changed = false;
 
     try {
       if (_isNew) {
@@ -66,7 +70,8 @@ class _AccessRegSucFormPageState extends ConsumerState<AccessRegSucFormPage> {
           'SUC': _sucCtrl.text.trim(),
           'ACTIVO': _activo,
         };
-        await ref.read(accessRegSucApiProvider).create(payload);
+        await api.create(payload);
+        changed = true;
         if (mounted) {
           ScaffoldMessenger.of(
             context,
@@ -74,16 +79,14 @@ class _AccessRegSucFormPageState extends ConsumerState<AccessRegSucFormPage> {
         }
       } else {
         final payload = {'ACTIVO': _activo};
-        await ref
-            .read(accessRegSucApiProvider)
-            .update(widget.modulo!, widget.usuario!, widget.suc!, payload);
+        await api.update(widget.modulo!, widget.usuario!, widget.suc!, payload);
+        changed = true;
         if (mounted) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(const SnackBar(content: Text('Acceso actualizado')));
         }
       }
-      ref.invalidate(accessRegSucListProvider(const AccessRegSucFilters()));
       if (mounted) context.pop();
     } catch (e) {
       if (mounted) {
@@ -92,6 +95,9 @@ class _AccessRegSucFormPageState extends ConsumerState<AccessRegSucFormPage> {
         ).showSnackBar(SnackBar(content: Text('Error al guardar: $e')));
       }
     } finally {
+      if (changed) {
+        invalidateBranchAssignments(container);
+      }
       if (mounted) setState(() => _saving = false);
     }
   }

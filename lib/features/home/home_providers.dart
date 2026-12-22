@@ -5,12 +5,21 @@ import '../../core/dio_provider.dart';
 import 'home_api.dart';
 import 'home_models.dart';
 
-final homeApiProvider = Provider<HomeApi>((ref) => HomeApi(ref.read(dioProvider)));
+final homeApiProvider = Provider<HomeApi>(
+  (ref) => HomeApi(ref.read(dioProvider)),
+);
 
-final homeModulesProvider = FutureProvider.autoDispose<HomeModulesResponse>((ref) async {
+final homeModulesProvider = FutureProvider.autoDispose<HomeModulesResponse>((
+  ref,
+) async {
   final auth = ref.watch(authControllerProvider);
   if (!auth.isAuthenticated) {
-    return const HomeModulesResponse(roleId: 0, accesoTotal: false, modulos: []);
+    return const HomeModulesResponse(
+      roleId: 0,
+      accesoTotal: false,
+      isAdmin: false,
+      modulos: [],
+    );
   }
   final api = ref.read(homeApiProvider);
   return api.fetchHomeModules();

@@ -33,11 +33,13 @@ class _FakePagoCotizacionApi extends PagoCotizacionApi {
     return printPreviewResponse;
   }
 
+  int updates = 0;
+
   @override
   Future<void> updateRqfac({
     required String idfol,
     required bool rqfac,
-  }) async {}
+  }) async { updates++; }
 }
 
 void main() {
@@ -120,6 +122,14 @@ void main() {
         ords: const [],
       );
 
+      final reader = _FakePagoCotizacionApi(
+        previewResponse: previewResponse,
+        printPreviewResponse: printPreviewResponse,
+      );
+      final readController = PagoCotizacionController(reader, idfol: 'F1');
+      await readController.initialize(tipotran: 'CA', rqfac: false, canUpdate: false);
+      expect(reader.updates, 0);
+      expect(readController.state.initialized, isTrue);
       final controller = PagoCotizacionController(
         _FakePagoCotizacionApi(
           previewResponse: previewResponse,

@@ -37,6 +37,7 @@ class TransferenciaDocModel {
     this.evidenciaMime,
     this.detalleActivo = 0,
     this.hasIncidencia = false,
+    this.fueraDeAlcance = false,
     this.detalle = const [],
     this.paqueteria,
   });
@@ -64,6 +65,7 @@ class TransferenciaDocModel {
   final String? evidenciaMime;
   final int detalleActivo;
   final bool hasIncidencia;
+  final bool fueraDeAlcance;
   final List<TransferenciaDetalleModel> detalle;
   final TransferenciaPaqModel? paqueteria;
 
@@ -93,6 +95,7 @@ class TransferenciaDocModel {
       evidenciaMime: _txtNullable(json['evidenciaMime']),
       detalleActivo: _toInt(json['detalleActivo']),
       hasIncidencia: _toBool(json['hasIncidencia']),
+      fueraDeAlcance: _toBool(json['fueraDeAlcance']),
       detalle: detalleRaw is List
           ? detalleRaw
                 .map(

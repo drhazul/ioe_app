@@ -5,7 +5,7 @@ Navega a otros README/AGENTS solo cuando la tarea lo requiera.
 Enlaces relacionados:
 - AGENTS principal del frontend: `AGENTS.md`
 - README de este módulo: `docs/modules/base_modulos/README.md`
-- Otros AGENTS vinculados: `docs/modules/core_seguridad/AGENTS.md`, `docs/modules/punto_venta/AGENTS.md`, `docs/modules/ordenes_trabajo/AGENTS.md`, `docs/modules/reloj_checador/AGENTS.md`
+- Otros AGENTS vinculados: `docs/modules/core_seguridad/AGENTS.md`, `docs/modules/punto_venta/AGENTS.md`, `docs/modules/ordenes_trabajo/AGENTS.md`
 
 ## Mapa funcional (feature -> API -> tablas/campos)
 - Home/Menu: `/access/me/front-menu` -> `MOD_FRONT`, `GRUPMOD_FRONT`, `GRUPMOD_FRONT_MOD`, `ROL_GRUPMOD_FRONT`.
@@ -13,6 +13,7 @@ Enlaces relacionados:
 - `/auth/login`, `/auth/refresh` -> `USUARIO`, `USUARIO_TOKEN`.
 - payload JWT esperado: `sub`, `username`, `roleId`, `nivel`, `suc`, `mustChangePassword`.
 - primer acceso (2026-03): cuando `mustChangePassword=true`, la app fuerza ruta `/auth/change-password` hasta completar `POST /auth/change-password`.
+- cambio de contraseña (2026-12-13): conservar payload Flutter; API redacta `currentPassword/newPassword` en auditoría case-insensitive. Prueba unitaria pasó; DB no verificada.
 - Maestros:
 - Roles `/roles` -> `ROL`: `IDROL`, `CODIGO`, `NOMBRE`, `DESCRIPCION`, `ACTIVO`, `FCNR`.
 - Deptos `/deptos` -> `DEPARTAMENTO`: `IDDEPTO`, `NOMBRE`, `ACTIVO`, `FCNR`.
@@ -22,6 +23,7 @@ Enlaces relacionados:
 - UI usuarios (2026-03): en alta se genera contraseña temporal aleatoria de 6 dígitos, con botón para regenerar y mostrar/ocultar.
 - UI usuarios (2026-03): el formulario permite controlar `FORZAR_CAMBIO_PASS` para exigir cambio de contraseña en próximo acceso.
 - UI usuarios (2026-03): el listado soporta visualización agrupada por sucursal/departamento y filtros por ambas vistas.
+- usuarios CAJAS (2026-12-13): alta/edición conserva sincronización comercial `PV_OPV`; la API ya no encola comandos biométricos desde el formulario.
 - Sucursales `/dat-suc` (en backend) -> `DAT_SUC`: `SUC`, `DESC`, `ENCAR`, `ZONA`, `RFC`, `DIRECCION`, `CONTACTO`, `IVA_INTEGRADO`.
 - Datmodulos `/datmodulos` -> `MOD_FRONT`: `IDMOD_FRONT`, `CODIGO`, `NOMBRE`, `DEPTO`, `ACTIVO`, `FCNR`.
 - Datos Maestros / Módulos Front (2026-05-04): en UI se elimina acceso directo `/#/masterdata/datmodulos`; el mismo CRUD `datmodulos` se publica desde `/#/masterdata/access/mod-front` para evitar duplicidad con `Módulos (Front)`.
@@ -114,6 +116,11 @@ Enlaces relacionados:
 - Visualización por ROLL en ORD (UI) -> rutas `/masterdata/ord-flujo-vis`, `/masterdata/ord-flujo-vis/new`, `/masterdata/ord-flujo-vis/:id`.
 - Visualización por ROLL en ORD (API) -> `/ord-flujo-vis` + `/ord-flujo-vis/catalogos` sobre `DAT_JAO_ORD_FLUJO_VIS`, `ROL` y `DAT_EST_ORD`; UI filtra por `ROLL`/`ESTSEGU`, bloquea `MODULO` y calcula `ORDEN` automático.
 - Clasificadores `/jrq*` -> `JRQ_DEPA`, `JRQ_SUBD`, `JRQ_CLAS`, `JRQ_SCLA`, `JRQ_SCLA2`, `JRQ_GUIA`.
+
+## Editor maestro JRQ
+- Mantener `/catalogo/jerarquias` detrás de R para `DAT_JAA_CAT`/`jrq`, incluida navegación directa.
+- Preview/apply opera una hoja por vez; C permite altas, U cambios y hojas mixtas requieren ambos. No añadir D ni edición fila por fila sin decisión explícita.
+- JRQ no usa sucursales; no filtrar ni permitir alcance por `USR_MOD_SUC`.
 ## Inventarios: autorizacion por sucursal
 - El filtro de sucursal en Inventarios se basa en `USR_MOD_SUC` para el modulo `DAT_JAA_ALM`.
 - Los componentes de filtro (sucursal, nombre, fecha, filtrar/limpiar) deben mostrarse para todos los usuarios, incluido admin.

@@ -93,16 +93,6 @@ class Env {
     return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
   }
 
-  static String get attendanceHmacSecret {
-    const fromDefine = String.fromEnvironment('ATTENDANCE_HMAC_SECRET');
-    if (fromDefine.isNotEmpty) return fromDefine;
-
-    final fromEnv = dotenv.env['ATTENDANCE_HMAC_SECRET'];
-    if (fromEnv != null && fromEnv.isNotEmpty) return fromEnv;
-
-    return 'ATTENDANCE_DEV_SECRET_CHANGE_ME';
-  }
-
   static String get rrhhSecret {
     const fromDefine = String.fromEnvironment('RRHH_SECRET');
     if (fromDefine.isNotEmpty) return fromDefine;

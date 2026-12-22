@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'empresas_models.dart';
 import 'empresas_providers.dart';
-import '../../../core/auth/auth_controller.dart';
+import '../users/users_providers.dart';
 
 class EmpresasPage extends ConsumerWidget {
   const EmpresasPage({super.key});
@@ -32,7 +32,7 @@ class EmpresasPage extends ConsumerWidget {
         data: (items) => _EmpresasList(
           items: items,
           ref: ref,
-          isAdmin: ref.watch(authControllerProvider).roleId == 1,
+          isAdmin: ref.watch(usersAdminCapabilityProvider).valueOrNull == true,
         ),
         error: (e, _) => Center(child: Text('Error: $e')),
         loading: () => const Center(child: CircularProgressIndicator()),

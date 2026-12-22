@@ -1,3 +1,48 @@
+/// CRUD efectivo para la pantalla de certificados.
+class CsdCapabilities {
+  const CsdCapabilities({
+    required this.canRead,
+    required this.canCreate,
+    required this.canUpdate,
+    required this.canDelete,
+  });
+
+  final bool canRead;
+  final bool canCreate;
+  final bool canUpdate;
+  final bool canDelete;
+
+  factory CsdCapabilities.fromJson(Map<String, dynamic> json) {
+    return CsdCapabilities(
+      canRead: json['canRead'] == true,
+      canCreate: json['canCreate'] == true,
+      canUpdate: json['canUpdate'] == true,
+      canDelete: json['canDelete'] == true,
+    );
+  }
+}
+
+/// Estado mínimo del certificado que corresponde a un folio QUADRUM.
+class CsdFolioEstado {
+  const CsdFolioEstado({
+    required this.idFol,
+    required this.tieneCsd,
+    this.noCertificado,
+  });
+
+  final String idFol;
+  final bool tieneCsd;
+  final String? noCertificado;
+
+  factory CsdFolioEstado.fromJson(Map<String, dynamic> json) {
+    return CsdFolioEstado(
+      idFol: '${json['idFol'] ?? ''}'.trim().toUpperCase(),
+      tieneCsd: json['tieneCsd'] == true,
+      noCertificado: json['noCertificado'] as String?,
+    );
+  }
+}
+
 /// Un certificado de sello digital (CSD) cargado en la API.
 ///
 /// Nunca trae el `.key` ni la contrasena: la API solo devuelve los datos que

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/auth/auth_controller.dart';
 
 import 'csd_models.dart';
 import 'csd_providers.dart';
@@ -201,48 +200,93 @@ class _CsdPageState extends ConsumerState<CsdPage> {
 
   @override
   Widget build(BuildContext context) {
-    final listaAsync = ref.watch(csdListProvider);
-    final auth = ref.watch(authControllerProvider);
-    final puedeEditar =
-        [0, 1].contains(auth.roleId) ||
-        (auth.username ?? '').trim().toUpperCase() == 'ADMIN';
+    final capacidadesAsync = ref.watch(csdCapabilitiesProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Facturación · Certificados (CSD)'),
         actions: [
           IconButton(
-            onPressed: () => ref.invalidate(csdListProvider),
+            onPressed: () {
+              ref.invalidate(csdCapabilitiesProvider);
+              ref.invalidate(csdListProvider);
+            },
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar',
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _formulario(context),
-            const SizedBox(height: 12),
-            Expanded(
-              child: listaAsync.when(
-                data: (certificados) => _CsdList(
-                  certificados: certificados,
-                  onEditar: puedeEditar ? _editarCuenta : null,
-                  onPermisos: puedeEditar ? _editarPermisos : null,
-                ),
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(
-                  child: Text(
-                    apiErrorMessage(
-                      e,
-                      fallback: 'No se pudieron cargar los certificados',
+      body: capacidadesAsync.when(
+        data: (capacidades) {
+          if (!capacidades.canRead) {
+            return _mensajeAcceso(
+              'Sin permiso de lectura para administrar certificados.',
+            );
+          }
+
+          // Este provider también se usa en flujos Quadrum. Se conserva
+          // compartido y solo se carga tras validar la lectura propia de CSD.
+          final listaAsync = ref.watch(csdListProvider);
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (capacidades.canCreate) ...[
+                  _formulario(context),
+                  const SizedBox(height: 12),
+                ],
+                Expanded(
+                  child: listaAsync.when(
+                    data: (certificados) => _CsdList(
+                      certificados: certificados,
+                      onEditar: capacidades.canUpdate ? _editarCuenta : null,
+                      onPermisos:
+                          capacidades.canUpdate ? _editarPermisos : null,
+                    ),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => _mensajeAcceso(
+                      apiErrorMessage(
+                        e,
+                        fallback: 'No se pudieron cargar los certificados',
+                      ),
+                      reintentar: () => ref.invalidate(csdListProvider),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
+          );
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => _mensajeAcceso(
+          apiErrorMessage(
+            error,
+            fallback: 'No se pudieron consultar los permisos CSD',
+          ),
+          reintentar: () => ref.invalidate(csdCapabilitiesProvider),
+        ),
+      ),
+    );
+  }
+
+  Widget _mensajeAcceso(String mensaje, {VoidCallback? reintentar}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(mensaje, textAlign: TextAlign.center),
+            if (reintentar != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: reintentar,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
+            ],
           ],
         ),
       ),
@@ -364,6 +408,7 @@ class _CsdPageState extends ConsumerState<CsdPage> {
                     width: 320,
                     child: DropdownButtonFormField<String>(
                       initialValue: _regimen,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Régimen fiscal',
                         isDense: true,
@@ -607,7 +652,7 @@ class _CsdList extends StatelessWidget {
                                 message: !csd.activo
                                     ? 'Sólo se edita certificado activo'
                                     : onEditar == null
-                                    ? 'Sólo administradores'
+                                    ? 'Sin permiso de actualización'
                                     : 'Editar usuario y contraseña de Quadrum',
                                 child: TextButton.icon(
                                   onPressed: csd.activo && onEditar != null

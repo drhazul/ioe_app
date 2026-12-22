@@ -1,4 +1,5 @@
-import 'dart:convert';
+import '../../operador_caja.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,11 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
 import 'package:ioe_app/core/time/business_datetime.dart';
-import 'package:ioe_app/core/dio_provider.dart';
+import '../../pagos_servicios/ps_providers.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
-import 'package:ioe_app/features/masterdata/users/users_models.dart';
-import 'package:ioe_app/features/masterdata/users/users_providers.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -47,6 +46,8 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
   String _userOpv = '';
   bool _isAdminUser = false;
   bool _contextReady = false;
+  bool _scopeError = false;
+  List<String> _branches = const [];
   bool _authorizationRequestedOnEntry = false;
   bool _authorizing = false;
   bool _printingTicket = false;
@@ -75,17 +76,22 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_scopeError) {
+      return Scaffold(appBar: AppBar(title: const Text('Reimpresión')), body: Center(
+        child: TextButton(onPressed: _initializeContext, child: const Text('No se pudo obtener acceso. Reintentar')),
+      ));
+    }
     if (!_contextReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     final usersAsync = _isAdminUser
-        ? ref.watch(usersListProvider)
-        : const AsyncData<List<UserModel>>(<UserModel>[]);
+        ? ref.watch(reimpresionOperadoresProvider)
+        : const AsyncData<List<OperadorCaja>>(<OperadorCaja>[]);
     final sucursalesAsync = _isAdminUser
-        ? ref.watch(sucursalesListProvider)
+        ? ref.watch(sucursalesForFrontProvider('PV_CAJAS'))
         : const AsyncData<List<SucursalModel>>(<SucursalModel>[]);
-    final users = usersAsync.asData?.value ?? const <UserModel>[];
+    final users = usersAsync.asData?.value ?? const <OperadorCaja>[];
     final sucursales = sucursalesAsync.asData?.value ?? const <SucursalModel>[];
     final sucursalOptions = _buildSucursalOptions(sucursales);
     if (_isAdminUser &&
@@ -251,44 +257,24 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
 
   Future<void> _initializeContext() async {
     final today = _todayYmd();
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-
-    var suc = '';
-    var opv = '';
-    var isAdminUser = false;
-    if (token != null && token.isNotEmpty) {
-      final payload = _decodeJwt(token);
-      suc = (payload['suc'] ?? payload['SUC'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      opv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      final roleId = int.tryParse(
-        (payload['roleId'] ?? payload['ROLEID'] ?? payload['IDROL'] ?? '')
-            .toString()
-            .trim(),
-      );
-      final username = (payload['username'] ?? payload['USERNAME'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      final roleCode =
-          (payload['roleCode'] ??
-                  payload['ROLECODE'] ??
-                  payload['rolCodigo'] ??
-                  payload['ROLCODIGO'] ??
-                  '')
-              .toString()
-              .trim()
-              .toUpperCase();
-      isAdminUser = roleId == 1 || username == 'ADMIN' || roleCode == 'ADMIN';
+    late final String suc;
+    late final String opv;
+    late final bool isAdminUser;
+    try {
+      final scope = await ref.read(psApiProvider).fetchBranchOptions();
+      if (!mounted) return;
+      suc = (scope['suc'] as String).trim().toUpperCase();
+      opv = (scope['opv'] as String).trim().toUpperCase();
+      isAdminUser = scope['accesoTotal'] == true;
+      _branches = List<String>.from(scope['sucursales'] as List);
+      if (!isAdminUser && !_branches.contains(suc)) {
+        throw StateError('Sucursal no autorizada');
+      }
+      _scopeError = false;
+    } catch (_) {
+      if (mounted) setState(() => _scopeError = true);
+      return;
     }
-
-    if (!mounted) return;
 
     _sucCtrl.text = suc;
     _opvCtrl.text = opv;
@@ -312,7 +298,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
 
   void _syncAdminSelection({
     required List<_FilterSelectOption> sucursalOptions,
-    required List<UserModel> users,
+    required List<OperadorCaja> users,
   }) {
     if (!_isAdminUser || sucursalOptions.isEmpty) return;
 
@@ -348,8 +334,12 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
     });
   }
 
-  void _onAdminSucursalChanged(String? value, List<UserModel> users) {
-    if (!_isAdminUser || value == null) return;
+  void _onAdminSucursalChanged(String? value, List<OperadorCaja> users) {
+    if (value == null) return;
+    if (!_isAdminUser) {
+      if (_branches.contains(value)) setState(() => _sucCtrl.text = value);
+      return;
+    }
     final suc = value.trim().toUpperCase();
     final options = _buildOpvOptions(users, suc);
     final current = _opvCtrl.text.trim().toUpperCase();
@@ -377,6 +367,9 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
   List<_FilterSelectOption> _buildSucursalOptions(
     List<SucursalModel> sucursales,
   ) {
+    if (!_isAdminUser) {
+      return [for (final suc in _branches) _FilterSelectOption(value: suc, label: suc)];
+    }
     final options = <_FilterSelectOption>[];
     for (final sucursal in sucursales) {
       final suc = sucursal.suc.trim().toUpperCase();
@@ -392,7 +385,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
   }
 
   List<_FilterSelectOption> _buildOpvOptions(
-    List<UserModel> users,
+    List<OperadorCaja> users,
     String suc,
   ) {
     final sucNorm = suc.trim().toUpperCase();
@@ -423,7 +416,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
     return options;
   }
 
-  bool _isOpvOrSupervisor(UserModel user) {
+  bool _isOpvOrSupervisor(OperadorCaja user) {
     final role = '${user.rolCodigo ?? ''} ${user.rolNombre ?? ''}'
         .trim()
         .toUpperCase();
@@ -433,7 +426,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
         role.contains('SUPERPV');
   }
 
-  bool _isActivo(UserModel user) {
+  bool _isActivo(OperadorCaja user) {
     final estatus = user.estatus.trim().toUpperCase();
     if (estatus.isEmpty) return true;
     return estatus == 'ACTIVO' ||
@@ -442,7 +435,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
         estatus == 'TRUE';
   }
 
-  String _roleLabel(UserModel user) {
+  String _roleLabel(OperadorCaja user) {
     final code = (user.rolCodigo ?? '').trim();
     final name = (user.rolNombre ?? '').trim();
     if (name.isNotEmpty &&
@@ -608,7 +601,7 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
       return;
     }
 
-    final suc = _isAdminUser
+    final suc = _isAdminUser || _branches.length > 1
         ? _sucCtrl.text.trim().toUpperCase()
         : _userSuc.trim().toUpperCase();
     final opv = _isAdminUser
@@ -724,19 +717,6 @@ class _ReimpresionPageState extends ConsumerState<ReimpresionPage> {
     final m = now.month.toString().padLeft(2, '0');
     final d = now.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
-  }
-
-  Map<String, dynamic> _decodeJwt(String token) {
-    try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
-      );
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
-    } catch (_) {
-      return {};
-    }
   }
 
   Future<void> _onSelectRow(PvCtrFolAsvrModel row) async {
@@ -2875,11 +2855,20 @@ class _TopFilters extends StatelessWidget {
                 onChanged: onOpvChanged,
               ),
             ] else ...[
-              _SmallField(
-                label: 'Sucursal',
-                controller: sucCtrl,
-                enabled: !authorizing && !lockSucOpv,
-              ),
+              if (sucursalOptions.length > 1)
+                _DropdownField(
+                  label: 'Sucursal',
+                  value: selectedSucursal,
+                  options: sucursalOptions,
+                  enabled: !authorizing,
+                  onChanged: onSucursalChanged,
+                )
+              else
+                _SmallField(
+                  label: 'Sucursal',
+                  controller: sucCtrl,
+                  enabled: !authorizing && !lockSucOpv,
+                ),
               _SmallField(
                 label: 'OPV',
                 controller: opvCtrl,

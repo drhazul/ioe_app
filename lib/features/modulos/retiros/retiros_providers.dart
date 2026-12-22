@@ -1,8 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/dio_provider.dart';
 
+import '../../masterdata/access/access_models.dart';
+import '../../masterdata/access/access_providers.dart';
 import 'retiros_api.dart';
 import 'retiros_models.dart';
+
+final retirosCrudProvider = effectiveFrontCrudPermissionProvider(
+  const EffectiveFrontCrudQuery(frontCode: 'PV_CAJAS', backendCode: 'retiros'),
+);
 
 final retirosApiProvider = Provider<RetirosApi>(
   (ref) => RetirosApi(ref.read(dioProvider)),

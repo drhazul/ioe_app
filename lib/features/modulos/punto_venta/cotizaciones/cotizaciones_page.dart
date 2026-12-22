@@ -1,11 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/app_theme.dart';
-import 'package:ioe_app/core/dio_provider.dart';
 import 'package:ioe_app/core/terminal_name.dart';
+import 'package:ioe_app/features/masterdata/access/access_permission_refresh.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/admin_opv_selector.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/clientes_models.dart';
@@ -27,11 +25,15 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
   final _opvCtrl = TextEditingController();
   final _sucCtrl = TextEditingController();
   PvCtrFolAsvrModel? _selected;
-  int? _roleId;
-  String? _username;
+  bool _isAdmin = false;
+  bool _canCreate = false;
+  bool _canUpdate = false;
+  bool _scopeError = false;
+  List<String> _branches = const [];
   String? _userSuc;
   String? _userOpv;
   bool _contextReady = false;
+  int _scopeRequest = 0;
   CotizacionesPanelQuery _query = const CotizacionesPanelQuery();
 
   @override
@@ -50,6 +52,22 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
 
   @override
   Widget build(BuildContext context) {
+    listenForPermissionReload(
+      ref,
+      cotizacionesCrudProvider,
+      _reloadAfterPermissionChange,
+    );
+    if (_scopeError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Cotizaciones')),
+        body: Center(
+          child: TextButton(
+            onPressed: _refreshAccessContext,
+            child: const Text('Sin acceso o error de conexión. Reintentar'),
+          ),
+        ),
+      );
+    }
     if (!_contextReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -64,14 +82,14 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
         title: const Text('Panel de cotizaciones'),
         actions: [
           IconButton(
-            onPressed: () => ref.invalidate(cotizacionesListProvider),
+            onPressed: _refreshAccessContext,
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _confirmCreate(context, ref),
+        onPressed: _canCreate ? () => _confirmCreate(context, ref) : null,
         child: const Icon(Icons.add),
       ),
       body: Container(
@@ -85,8 +103,7 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
         child: cotizacionesAsync.when(
           data: (cotizaciones) => RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(cotizacionesListProvider);
-              await ref.read(cotizacionesListProvider.future);
+              await _refreshAccessContext();
             },
             child: ListView(
               padding: const EdgeInsets.all(16),
@@ -96,6 +113,7 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
                   sucCtrl: _sucCtrl,
                   searchCtrl: _searchCtrl,
                   isAdmin: isAdmin,
+                  branches: _branches,
                   hasUserOpv: hasUserOpv,
                   hasUserSuc: hasUserSuc,
                   selectedOpv: _opvCtrl.text.trim(),
@@ -132,7 +150,9 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
                       '/punto-venta/cotizaciones/${Uri.encodeComponent(c.idfol)}/detalle',
                     );
                   },
-                  onDelete: (c) => _confirmDelete(context, ref, c),
+                  onDelete: _canUpdate
+                      ? (c) => _confirmDelete(context, ref, c)
+                      : null,
                 ),
               ],
             ),
@@ -145,10 +165,7 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
   }
 
   void _applyFilters() {
-    final isAdmin = _isAdmin;
-    final suc = isAdmin
-        ? _sucCtrl.text.trim()
-        : (_userSuc ?? _sucCtrl.text).trim();
+    final suc = _sucCtrl.text.trim();
     final opv = _selectedOpv();
     final next = CotizacionesPanelQuery(
       suc: suc,
@@ -249,8 +266,7 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
     if (confirmed != true) return;
     if (!context.mounted) return;
 
-    final isAdmin = _isAdmin;
-    final suc = isAdmin ? _sucCtrl.text.trim() : (_userSuc ?? '').trim();
+    final suc = _sucCtrl.text.trim();
     final opv = _selectedOpv();
 
     if (suc.isEmpty) {
@@ -367,76 +383,79 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
   }
 
   Future<void> _loadUserContext() async {
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-    if (token == null || token.isEmpty) {
-      if (!mounted) return;
-      final query = CotizacionesPanelQuery(
-        suc: _sucCtrl.text.trim(),
-        opv: _opvCtrl.text.trim(),
-      );
-      ref.read(cotizacionesPanelQueryProvider.notifier).state = query;
+    final request = ++_scopeRequest;
+    if (mounted && (_contextReady || _scopeError)) {
       setState(() {
-        _query = query;
-        _contextReady = true;
+        _contextReady = false;
+        _scopeError = false;
+        _canCreate = false;
+        _canUpdate = false;
+        _branches = const [];
+        _selected = null;
       });
-      return;
     }
-
-    final payload = _decodeJwt(token);
-    if (!mounted) return;
-
-    final roleId = _asInt(payload['roleId']) ?? 0;
-    final username = (payload['username'] ?? payload['USERNAME'] ?? '')
-        .toString()
-        .trim();
-    final suc = (payload['suc'] ?? payload['SUC'] ?? '').toString().trim();
-    final opv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-        .toString()
-        .trim();
-    final isAdmin = roleId == 1 || username.toUpperCase() == 'ADMIN';
-    final query = CotizacionesPanelQuery(suc: suc, opv: isAdmin ? '' : opv);
-
-    ref.read(cotizacionesPanelQueryProvider.notifier).state = query;
-    setState(() {
-      _roleId = roleId;
-      _username = username;
-      _userSuc = suc;
-      _userOpv = opv;
-      if (isAdmin) {
-        _opvCtrl.clear();
-      } else if (opv.isNotEmpty) {
-        _opvCtrl.text = opv;
-      }
-      if (suc.isNotEmpty) _sucCtrl.text = suc;
-      _query = query;
-      _contextReady = true;
-    });
-  }
-
-  Map<String, dynamic> _decodeJwt(String token) {
     try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
+      final scope = await ref.read(cotizacionesApiProvider).fetchAlcance();
+      if (!mounted || request != _scopeRequest) return;
+      final total = scope['accesoTotal'] == true;
+      final branches = List<String>.from(scope['sucursales'] as List);
+      final suc = (scope['suc'] as String).trim();
+      final opv = (scope['opv'] as String).trim();
+      if (opv.isEmpty || (!total && !branches.contains(suc))) {
+        throw StateError('Alcance incompleto');
+      }
+      final currentSuc = _sucCtrl.text.trim();
+      final selectedSuc = total || branches.contains(currentSuc)
+          ? currentSuc
+          : suc;
+      final selectedOpv = total ? _opvCtrl.text.trim() : opv;
+      final nextQuery = CotizacionesPanelQuery(
+        suc: selectedSuc,
+        opv: selectedOpv,
+        search: _searchCtrl.text.trim(),
       );
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
+      setState(() {
+        _isAdmin = total;
+        _branches = branches;
+        _canCreate = scope['canCreate'] == true;
+        _canUpdate = scope['canUpdate'] == true;
+        _userSuc = suc;
+        _sucCtrl.text = selectedSuc;
+        _userOpv = opv;
+        _opvCtrl.text = selectedOpv;
+        _query = nextQuery;
+        _selected = null;
+        _contextReady = true;
+        _scopeError = false;
+      });
+      ref.read(cotizacionesPanelQueryProvider.notifier).state = nextQuery;
     } catch (_) {
-      return {};
+      if (mounted && request == _scopeRequest) {
+        setState(() {
+          _contextReady = false;
+          _scopeError = true;
+          _canCreate = false;
+          _canUpdate = false;
+          _branches = const [];
+        });
+      }
     }
   }
 
-  int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
+  Future<void> _refreshAccessContext() async {
+    await _loadUserContext();
+    if (!mounted || !_contextReady) return;
+
+    ref.invalidate(cotizacionesListProvider);
+    ref.invalidate(cotizacionesOperadoresProvider);
+    try {
+      await ref.read(cotizacionesListProvider.future);
+    } catch (_) {
+      // The watched provider renders its own error state.
+    }
   }
 
-  bool get _isAdmin {
-    if ((_roleId ?? 0) == 1) return true;
-    return (_username ?? '').trim().toUpperCase() == 'ADMIN';
-  }
+  void _reloadAfterPermissionChange() => _refreshAccessContext();
 
   String _selectedOpv() {
     final explicit = _opvCtrl.text.trim();
@@ -459,6 +478,7 @@ class _TopFilters extends ConsumerWidget {
     required this.onClear,
     required this.onSucChanged,
     required this.isAdmin,
+    required this.branches,
     required this.hasUserOpv,
     required this.hasUserSuc,
     required this.selectedOpv,
@@ -472,6 +492,7 @@ class _TopFilters extends ConsumerWidget {
   final VoidCallback onClear;
   final ValueChanged<String?> onSucChanged;
   final bool isAdmin;
+  final List<String> branches;
   final bool hasUserOpv;
   final bool hasUserSuc;
   final String selectedOpv;
@@ -479,7 +500,7 @@ class _TopFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucAsync = isAdmin ? ref.watch(sucursalesListProvider) : null;
+    final sucAsync = isAdmin ? ref.watch(sucursalesForFrontProvider('PV_CAJAS')) : null;
     return Card(
       elevation: 0,
       child: Padding(
@@ -491,6 +512,7 @@ class _TopFilters extends ConsumerWidget {
           children: [
             if (isAdmin)
               AdminOpvSelector(
+                operadores: ref.watch(cotizacionesOperadoresProvider),
                 suc: sucCtrl.text,
                 selectedOpv: selectedOpv,
                 onOpvChanged: onOpvChanged,
@@ -501,7 +523,21 @@ class _TopFilters extends ConsumerWidget {
                 controller: opvCtrl,
                 enabled: !hasUserOpv,
               ),
-            if (!isAdmin)
+            if (!isAdmin && branches.length > 1)
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(sucCtrl.text),
+                  initialValue: sucCtrl.text,
+                  items: [
+                    for (final code in branches)
+                      DropdownMenuItem(value: code, child: Text(code)),
+                  ],
+                  onChanged: onSucChanged,
+                  decoration: const InputDecoration(labelText: 'Sucursal'),
+                ),
+              )
+            else if (!isAdmin)
               _SmallField(
                 label: 'Sucursal',
                 controller: sucCtrl,
@@ -618,7 +654,7 @@ class _CotizacionesTable extends StatelessWidget {
   final List<PvCtrFolAsvrModel> cotizaciones;
   final PvCtrFolAsvrModel? selected;
   final ValueChanged<PvCtrFolAsvrModel> onSelect;
-  final ValueChanged<PvCtrFolAsvrModel> onDelete;
+  final ValueChanged<PvCtrFolAsvrModel>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -742,8 +778,9 @@ class _CotizacionesTable extends StatelessWidget {
                             tooltip: _isEstadoPendiente(c.esta)
                                 ? 'Anular'
                                 : 'Disponible solo en PENDIENTE',
-                            onPressed: _isEstadoPendiente(c.esta)
-                                ? () => onDelete(c)
+                            onPressed:
+                                onDelete != null && _isEstadoPendiente(c.esta)
+                                ? () => onDelete?.call(c)
                                 : null,
                             icon: const Icon(Icons.delete_outline, size: 18),
                           ),

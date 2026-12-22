@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/core/auth/auth_controller.dart';
 
 import 'access_api.dart';
 import 'access_models.dart';
@@ -12,7 +13,7 @@ final backendModulosProvider = FutureProvider.autoDispose<List<AccessModulo>>((
   ref,
 ) async {
   final api = ref.read(accessApiProvider);
-  return api.fetchBackendModulos(includeInactives: true);
+  return api.fetchBackendModulos();
 });
 
 final backendGruposProvider =
@@ -41,12 +42,6 @@ final accessUsersProvider = FutureProvider.autoDispose<List<AccessUser>>((
   return api.fetchUsers(includeInactives: true);
 });
 
-final backendPermsProvider = FutureProvider.autoDispose
-    .family<List<BackendGroupPerm>, int>((ref, roleId) async {
-      final api = ref.read(accessApiProvider);
-      return api.fetchBackendPerms(roleId);
-    });
-
 final frontModulosProvider =
     FutureProvider.autoDispose<List<AccessModuloFront>>((ref) async {
       final api = ref.read(accessApiProvider);
@@ -64,6 +59,33 @@ final frontGroupModulesProvider = FutureProvider.autoDispose
     .family<List<FrontModuloRef>, int>((ref, id) async {
       final api = ref.read(accessApiProvider);
       return api.fetchFrontGroupModules(id);
+    });
+
+final frontCrudPermissionsProvider = FutureProvider.autoDispose
+    .family<List<FrontCrudPermission>, int>((ref, id) async {
+      final api = ref.read(accessApiProvider);
+      return api.fetchFrontCrudPermissions(id);
+    });
+
+final effectiveFrontCrudPermissionProvider = FutureProvider.autoDispose
+    .family<EffectiveFrontCrudPermission, EffectiveFrontCrudQuery>((
+      ref,
+      query,
+    ) async {
+      final identity = ref.watch(
+        authControllerProvider.select(
+          (auth) => (
+            auth.isAuthenticated,
+            auth.userId,
+            auth.username,
+            auth.roleId,
+            auth.suc,
+          ),
+        ),
+      );
+      if (!identity.$1) return const EffectiveFrontCrudPermission();
+      final api = ref.read(accessApiProvider);
+      return api.fetchMyCrudPermissions(query);
     });
 
 final frontEnrollmentsProvider = FutureProvider.autoDispose

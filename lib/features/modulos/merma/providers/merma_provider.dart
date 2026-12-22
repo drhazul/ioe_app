@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/auth/auth_controller.dart';
 import '../../../../core/dio_provider.dart';
+import '../../../masterdata/access/access_models.dart';
+import '../../../masterdata/access/access_providers.dart';
 import '../data/merma_api.dart';
 import '../data/merma_repository.dart';
 import '../domain/merma_models.dart';
@@ -42,6 +44,66 @@ final mermaApiProvider = Provider<MermaApi>((ref) {
   return MermaApi(ref.read(dioProvider));
 });
 
+const mermaGestionCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_MERM',
+  backendCode: 'mermas',
+);
+const mermaConsultaCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_CONSU_MERMA',
+  backendCode: 'mermas',
+);
+const mermaAuditoriaCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_AUDIT_MERMA',
+  backendCode: 'mermas',
+);
+const mermaDatArtCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_MERM',
+  backendCode: 'datart',
+);
+
+final mermaGestionCrudPermissionProvider = effectiveFrontCrudPermissionProvider(
+  mermaGestionCrudQuery,
+);
+final mermaConsultaCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(mermaConsultaCrudQuery);
+final mermaAuditoriaCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(mermaAuditoriaCrudQuery);
+final mermaDatArtCrudPermissionProvider = effectiveFrontCrudPermissionProvider(
+  mermaDatArtCrudQuery,
+);
+
+Future<EffectiveFrontCrudPermission> requireMermaAccess(
+  Future<EffectiveFrontCrudPermission> permissionFuture, {
+  bool canCreate = false,
+  bool canUpdate = false,
+  bool canDelete = false,
+}) async {
+  final permission = await permissionFuture;
+  if (!permission.canRead ||
+      (canCreate && !permission.canCreate) ||
+      (canUpdate && !permission.canUpdate) ||
+      (canDelete && !permission.canDelete)) {
+    throw StateError('No tienes permiso para esta operación de mermas.');
+  }
+  return permission;
+}
+
+Future<T> runMermaCrudOperation<T>(
+  Future<EffectiveFrontCrudPermission> permissionFuture,
+  Future<T> Function() operation, {
+  bool canCreate = false,
+  bool canUpdate = false,
+  bool canDelete = false,
+}) async {
+  await requireMermaAccess(
+    permissionFuture,
+    canCreate: canCreate,
+    canUpdate: canUpdate,
+    canDelete: canDelete,
+  );
+  return operation();
+}
+
 final mermaRepositoryProvider = Provider<MermaRepository>((ref) {
   return MermaRepository(ref.read(mermaApiProvider));
 });
@@ -51,6 +113,9 @@ final mermaGestionProvider = FutureProvider.autoDispose
       ref,
       filters,
     ) async {
+      await requireMermaAccess(
+        ref.watch(mermaGestionCrudPermissionProvider.future),
+      );
       final repo = ref.read(mermaRepositoryProvider);
       return repo.fetchGestion(
         page: filters.page,
@@ -64,55 +129,65 @@ final mermaGestionProvider = FutureProvider.autoDispose
 
 final mermaGestionCabecerasProvider = FutureProvider.autoDispose
     .family<List<MermaGestionCabeceraModel>, String?>((ref, suc) async {
+      await requireMermaAccess(
+        ref.watch(mermaGestionCrudPermissionProvider.future),
+      );
       final repo = ref.read(mermaRepositoryProvider);
       return repo.fetchGestionCabecerasAbiertas(suc: _toText(suc));
     });
 
 final mermaDetalleProvider = FutureProvider.autoDispose
     .family<MermaDocModel, String>((ref, docmer) async {
+      await requireMermaAccess(
+        ref.watch(mermaGestionCrudPermissionProvider.future),
+      );
       final api = ref.read(mermaApiProvider);
       return api.fetchMerma(docmer);
     });
 
 final mermaDetalleConsultaProvider = FutureProvider.autoDispose
     .family<MermaDocModel, String>((ref, docmer) async {
+      await requireMermaAccess(
+        ref.watch(mermaConsultaCrudPermissionProvider.future),
+      );
       final api = ref.read(mermaApiProvider);
       return api.fetchMerma(docmer, consulta: true);
     });
 
-final mermaCurrentRoleNameProvider = FutureProvider.autoDispose<String>((
+class MermaContexto {
+  const MermaContexto({
+    required this.roleName,
+    required this.isAdmin,
+    required this.isInventoryRole,
+  });
+  final String roleName;
+  final bool isAdmin;
+  final bool isInventoryRole;
+}
+
+final mermaContextoProvider = FutureProvider.autoDispose<MermaContexto>((
   ref,
 ) async {
   final auth = ref.watch(authControllerProvider);
-  final roleId = auth.roleId ?? 0;
-  final username = (auth.username ?? '').trim().toUpperCase();
-  if (roleId == 0 || roleId == 1 || username == 'ADMIN') return 'ADMIN';
+  final roleId = auth.roleId;
+  if (!auth.isAuthenticated || roleId == null || roleId < 0) {
+    throw StateError('Identidad inválida');
+  }
 
   final dio = ref.read(dioProvider);
-  final res = await dio.get('/access/roles');
+  final res = await dio.get('/mermas/gestion/contexto');
   final payload = res.data;
-
-  List<dynamic> rows = const [];
-  if (payload is Map) {
-    final data = payload['data'];
-    if (data is List) rows = data;
-  } else if (payload is List) {
-    rows = payload;
+  if (payload is! Map ||
+      payload['roleName'] is! String ||
+      payload['isAdmin'] is! bool ||
+      payload['isInventoryRole'] is! bool) {
+    throw StateError('Contexto de merma inválido');
   }
-
-  for (final row in rows) {
-    if (row is! Map) continue;
-    final id = int.tryParse(
-      '${row['IDROL'] ?? row['idRol'] ?? row['idrol'] ?? row['id'] ?? ''}',
-    );
-    if (id != roleId) continue;
-    final name = '${row['NOMBRE'] ?? row['nombre'] ?? row['name'] ?? ''}'
-        .trim()
-        .toUpperCase();
-    return name;
-  }
-
-  return '';
+  return MermaContexto(
+    roleName: (payload['roleName'] as String).trim().toUpperCase(),
+    isAdmin: payload['isAdmin'] as bool,
+    isInventoryRole: payload['isInventoryRole'] as bool,
+  );
 });
 
 String? _toText(dynamic value) {

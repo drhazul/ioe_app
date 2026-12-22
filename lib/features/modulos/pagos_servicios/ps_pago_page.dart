@@ -24,10 +24,7 @@ const Set<String> _formasConReferencia = {
   'DEPOSITO 3RO',
 };
 
-const Set<String> _formasNoPermitidasPs = {
-  'CREDITO',
-  'DEUDOR',
-};
+const Set<String> _formasNoPermitidasPs = {'CREDITO', 'DEUDOR'};
 
 bool _formRequiereReferenciaTipo(String form) =>
     _formasConReferencia.contains(form.toUpperCase().trim());
@@ -58,23 +55,38 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(psCrudProvider);
+    if (permissions.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final flags = permissions.valueOrNull;
+    if (flags == null || !flags.canRead) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Pago de Servicios')),
+        body: const Center(child: Text('Sin acceso a Pago de Servicios')),
+      );
+    }
     final summaryAsync = ref.watch(psPagoSummaryProvider(widget.idFol));
     final formasAsync = ref.watch(psFormasPagoProvider(widget.idFol));
     final draftFormas = ref.watch(psPagoDraftFormasProvider(widget.idFol));
     final formasCatalogAsync = ref.watch(psFormasCatalogProvider);
-    final formasDisponibles = _formasParaDialogo(formasCatalogAsync.valueOrNull ?? const []);
+    final formasDisponibles = _formasParaDialogo(
+      formasCatalogAsync.valueOrNull ?? const [],
+    );
     final appBarSummary = summaryAsync.valueOrNull;
     final appBarIsPagado = _isEstadoPagado(appBarSummary?.esta);
 
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(appBarIsPagado ? Icons.lock : Icons.arrow_back),
+          icon: Icon(
+            appBarIsPagado && flags.canUpdate ? Icons.lock : Icons.arrow_back,
+          ),
           onPressed: _saving
               ? null
               : appBarIsPagado
-                  ? _onLockPressed
-                  : _goToDetalle,
+              ? (flags.canUpdate ? _onLockPressed : () => context.go('/ps'))
+              : _goToDetalle,
         ),
         title: Text('PS Pago - ${widget.idFol}'),
         actions: [
@@ -96,7 +108,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
           final isPagado = _isEstadoPagado(summary.esta);
           if (isPagado && draftFormas.isNotEmpty) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              ref.read(psPagoDraftFormasProvider(widget.idFol).notifier).clear();
+              ref
+                  .read(psPagoDraftFormasProvider(widget.idFol).notifier)
+                  .clear();
             });
           }
           final draftAsFormas = draftFormas
@@ -106,7 +120,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
                   idfol: widget.idFol,
                   form: item.form.trim().toUpperCase(),
                   impp: _round2(item.impp),
-                  aut: (item.aut ?? '').trim().isEmpty ? null : item.aut!.trim(),
+                  aut: (item.aut ?? '').trim().isEmpty
+                      ? null
+                      : item.aut!.trim(),
                 ),
               )
               .toList(growable: false);
@@ -117,19 +133,30 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
               ? summary
               : summary.copyWith(
                   pagado: pagadoDraft,
-                  restante: _round2(summary.total > pagadoDraft ? summary.total - pagadoDraft : 0),
-                  cambio: _round2(pagadoDraft > summary.total ? pagadoDraft - summary.total : 0),
+                  restante: _round2(
+                    summary.total > pagadoDraft
+                        ? summary.total - pagadoDraft
+                        : 0,
+                  ),
+                  cambio: _round2(
+                    pagadoDraft > summary.total
+                        ? pagadoDraft - summary.total
+                        : 0,
+                  ),
                   formas: draftAsFormas,
                 );
-          final formasViewAsync =
-              isPagado ? formasAsync : AsyncValue<List<PsFormaPagoItem>>.data(resumenEfectivo.formas);
+          final formasViewAsync = isPagado
+              ? formasAsync
+              : AsyncValue<List<PsFormaPagoItem>>.data(resumenEfectivo.formas);
           final canAddForma =
+              flags.canUpdate &&
               !isPagado &&
               !_saving &&
               resumenEfectivo.total > 0 &&
               (resumenEfectivo.pagado + 0.0001) < resumenEfectivo.total &&
               formasDisponibles.isNotEmpty;
           final canFinalize =
+              flags.canUpdate &&
               !isPagado &&
               !_saving &&
               resumenEfectivo.formas.isNotEmpty &&
@@ -145,6 +172,8 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
               formasAsync: formasViewAsync,
               isPagado: isPagado,
               canAddForma: canAddForma,
+              canUpdatePending: flags.canUpdate,
+              canDeletePersisted: flags.canDelete,
               saving: _saving,
               onAddForma: () => _openAddFormaDialog(
                 resumenEfectivo,
@@ -236,7 +265,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
     required List<String> formasDisponibles,
   }) async {
     if (formasDisponibles.isEmpty) {
-      _showError('No hay formas de pago disponibles en DAT_FORM para esta operación.');
+      _showError(
+        'No hay formas de pago disponibles en DAT_FORM para esta operación.',
+      );
       return;
     }
     final faltante = _round2(
@@ -247,11 +278,7 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
       builder: (_) => _FormaDialog(
         maxNoEfectivo: faltante,
         formasDisponibles: formasDisponibles,
-        onSelectReferencia: ({
-          required form,
-          required impt,
-          currentIdref,
-        }) {
+        onSelectReferencia: ({required form, required impt, currentIdref}) {
           return _openRefDetalleSelector(
             form: form,
             impt: impt,
@@ -278,7 +305,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
 
     final localId =
         '${DateTime.now().microsecondsSinceEpoch}-${result.form.trim().toUpperCase()}';
-    ref.read(psPagoDraftFormasProvider(widget.idFol).notifier).add(
+    ref
+        .read(psPagoDraftFormasProvider(widget.idFol).notifier)
+        .add(
           PsFormaPagoDraftItem(
             localId: localId,
             form: result.form,
@@ -314,17 +343,23 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
         return null;
       }
       if (opv.isEmpty) {
-        if (mounted) _showError('No se encontró OPV para crear/asignar referencia');
+        if (mounted) {
+          _showError('No se encontró OPV para crear/asignar referencia');
+        }
         return null;
       }
 
-      final sucursales = await ref.read(sucursalesListProvider.future);
+      final sucursales = await ref.read(sucursalesForFrontProvider('PV_CAJAS').future);
       final sucFound = sucursales
           .where((s) => s.suc.trim().toUpperCase() == suc.toUpperCase())
           .toList();
-      final rfcEmisor = sucFound.isEmpty ? '' : (sucFound.first.rfc ?? '').trim();
+      final rfcEmisor = sucFound.isEmpty
+          ? ''
+          : (sucFound.first.rfc ?? '').trim();
       if (rfcEmisor.isEmpty) {
-        if (mounted) _showError('No se encontró RFC emisor para la sucursal $suc');
+        if (mounted) {
+          _showError('No se encontró RFC emisor para la sucursal $suc');
+        }
         return null;
       }
 
@@ -356,9 +391,7 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
       );
 
       return await Navigator.of(context).push<RefDetalleSelectionResult>(
-        MaterialPageRoute(
-          builder: (_) => RefDetallePage(args: args),
-        ),
+        MaterialPageRoute(builder: (_) => RefDetallePage(args: args)),
       );
     } catch (e) {
       if (mounted) {
@@ -376,6 +409,13 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
   Future<void> _deleteForma(PsFormaPagoItem item) async {
     final summary = ref.read(psPagoSummaryProvider(widget.idFol)).valueOrNull;
     final isPagado = _isEstadoPagado(summary?.esta);
+    final permissions = ref.read(psCrudProvider).valueOrNull;
+    if (isPagado
+        ? permissions?.canDelete != true
+        : permissions?.canUpdate != true) {
+      return;
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -397,22 +437,25 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
     if (confirm != true || !mounted) return;
 
     if (!isPagado) {
-      ref.read(psPagoDraftFormasProvider(widget.idFol).notifier).removeByLocalId(item.idf);
+      ref
+          .read(psPagoDraftFormasProvider(widget.idFol).notifier)
+          .removeByLocalId(item.idf);
       return;
     }
 
     setState(() => _saving = true);
     try {
-      await ref.read(psApiProvider).deleteFormaPago(
-            idFol: widget.idFol,
-            idF: item.idf,
-          );
+      await ref
+          .read(psApiProvider)
+          .deleteFormaPago(idFol: widget.idFol, idF: item.idf);
       ref.invalidate(psPagoSummaryProvider(widget.idFol));
       ref.invalidate(psFormasPagoProvider(widget.idFol));
       ref.invalidate(psDetalleProvider(widget.idFol));
     } catch (e) {
       if (!mounted) return;
-      _showError(apiErrorMessage(e, fallback: 'No se pudo eliminar forma de pago'));
+      _showError(
+        apiErrorMessage(e, fallback: 'No se pudo eliminar forma de pago'),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -428,10 +471,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
     setState(() => _saving = true);
     try {
       final currentIdFol = widget.idFol;
-      final response = await ref.read(psApiProvider).finalizarPago(
-            idFol: currentIdFol,
-            formas: draft,
-          );
+      final response = await ref
+          .read(psApiProvider)
+          .finalizarPago(idFol: currentIdFol, formas: draft);
 
       String resolvedIdFol = '';
       final resultPayload = response['result'];
@@ -461,9 +503,11 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
 
       if (!mounted) return;
       final advertenciasRifa = response['advertencias'];
-      final requiereRevision = advertenciasRifa is List &&
+      final requiereRevision =
+          advertenciasRifa is List &&
           advertenciasRifa.contains('RIFA_HISTORIAL_EN_REVISION');
-      final rifaNoEvaluada = advertenciasRifa is List &&
+      final rifaNoEvaluada =
+          advertenciasRifa is List &&
           advertenciasRifa.contains('RIFA_CONTROL_CREDITO_INACTIVO');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -475,15 +519,23 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
       final datosCupones = response['cuponesRifa'];
       if (datosCupones is List && datosCupones.isNotEmpty) {
         try {
-          final cupones = datosCupones.map((item) =>
-            RifaCupon.fromJson(Map<String, dynamic>.from(item as Map))).toList();
+          final cupones = datosCupones
+              .map(
+                (item) =>
+                    RifaCupon.fromJson(Map<String, dynamic>.from(item as Map)),
+              )
+              .toList();
           final impreso = await imprimirCuponesRifa(cupones);
           if (!impreso && mounted) {
-            _showError('Pago finalizado. Impresión de cupón cancelada; no repita el cobro.');
+            _showError(
+              'Pago finalizado. Impresión de cupón cancelada; no repita el cobro.',
+            );
           }
         } catch (_) {
           if (mounted) {
-            _showError('Pago finalizado. No se pudo imprimir cupón; no repita el cobro.');
+            _showError(
+              'Pago finalizado. No se pudo imprimir cupón; no repita el cobro.',
+            );
           }
         }
       }
@@ -502,10 +554,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
   Future<void> _onLockPressed() async {
     setState(() => _saving = true);
     try {
-      await ref.read(psApiProvider).updateEstado(
-            idFol: widget.idFol,
-            esta: 'CERRADO_PS',
-          );
+      await ref
+          .read(psApiProvider)
+          .updateEstado(idFol: widget.idFol, esta: 'CERRADO_PS');
       ref.invalidate(psFoliosProvider);
       ref.invalidate(psPagoSummaryProvider(widget.idFol));
       ref.invalidate(psFormasPagoProvider(widget.idFol));
@@ -674,10 +725,7 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
         maxPages: 120,
         build: (_) => [
           pw.Text(line, style: pw.TextStyle(fontSize: smallFont)),
-          pw.Text(
-            'SUC: $sucLabel',
-            style: pw.TextStyle(fontSize: baseFont),
-          ),
+          pw.Text('SUC: $sucLabel', style: pw.TextStyle(fontSize: baseFont)),
           pw.SizedBox(height: 2),
           pw.Text(
             'MODULO: PAGO DE SERVICIOS',
@@ -697,21 +745,23 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
               'Sin articulos registrados',
               style: pw.TextStyle(fontSize: smallFont),
             )
-          else
-            ...[
-              for (var i = 0; i < ticket.length; i++)
-                _buildPsTicketDetalleItem(
-                  ticket[i],
-                  index: i,
-                  baseFontSize: baseFont,
-                  smallFontSize: smallFont,
-                ),
-            ],
+          else ...[
+            for (var i = 0; i < ticket.length; i++)
+              _buildPsTicketDetalleItem(
+                ticket[i],
+                index: i,
+                baseFontSize: baseFont,
+                smallFontSize: smallFont,
+              ),
+          ],
           pw.SizedBox(height: 4),
           pw.Text(line, style: pw.TextStyle(fontSize: smallFont)),
           pw.Text(
             'TOTALES',
-            style: pw.TextStyle(fontSize: baseFont, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(
+              fontSize: baseFont,
+              fontWeight: pw.FontWeight.bold,
+            ),
           ),
           _ticketRow('Total base', _money(summary.total), baseFont),
           _ticketRow('Subtotal', _money(summary.total), baseFont),
@@ -723,7 +773,10 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
           pw.SizedBox(height: 4),
           pw.Text(
             'FORMAS',
-            style: pw.TextStyle(fontSize: baseFont, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(
+              fontSize: baseFont,
+              fontWeight: pw.FontWeight.bold,
+            ),
           ),
           if (summary.formas.isEmpty)
             pw.Text(
@@ -944,7 +997,8 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
     final name = (item.des ?? item.art ?? '-').trim();
     final qtyValue = item.ctd ?? 1;
     final qty = qtyValue.toStringAsFixed(2);
-    final unitValue = item.pvta ?? (qtyValue != 0 ? (item.total ?? 0) / qtyValue : 0);
+    final unitValue =
+        item.pvta ?? (qtyValue != 0 ? (item.total ?? 0) / qtyValue : 0);
     final unit = _money(unitValue);
     final impValue = item.total ?? item.pvtat ?? (qtyValue * unitValue);
     final imp = _money(impValue);
@@ -984,11 +1038,17 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
     required double baseFontSize,
     required double smallFontSize,
   }) {
-    final form = forma.form.trim().isEmpty ? '-' : forma.form.trim().toUpperCase();
+    final form = forma.form.trim().isEmpty
+        ? '-'
+        : forma.form.trim().toUpperCase();
     final impd = _money(forma.impp);
     final autRef = (forma.aut ?? '').trim().isEmpty ? '-' : forma.aut!.trim();
-    final clienteNom = (clienteNombre ?? '').trim().isEmpty ? '-' : clienteNombre!.trim();
-    final clienteCodigo = (clienteId ?? '').trim().isEmpty ? '-' : clienteId!.trim();
+    final clienteNom = (clienteNombre ?? '').trim().isEmpty
+        ? '-'
+        : clienteNombre!.trim();
+    final clienteCodigo = (clienteId ?? '').trim().isEmpty
+        ? '-'
+        : clienteId!.trim();
     final traValue = (tra ?? '').trim().isEmpty ? '-' : tra!.trim();
 
     pw.Widget lineText(String text, {bool bold = false}) {
@@ -1101,7 +1161,9 @@ class _PsPagoPageState extends ConsumerState<PsPagoPage> {
 
   bool _isEstadoPagado(String? value) {
     final estado = (value ?? '').trim().toUpperCase();
-    return estado == 'PAGADO' || estado == 'CERRADO_PS' || estado == 'TRANSMITIR';
+    return estado == 'PAGADO' ||
+        estado == 'CERRADO_PS' ||
+        estado == 'TRANSMITIR';
   }
 }
 
@@ -1144,7 +1206,10 @@ class _SummaryCard extends StatelessWidget {
         children: [
           SizedBox(
             width: 120,
-            child: Text('$label:', style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(
+              '$label:',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
           Expanded(child: Text(value)),
         ],
@@ -1158,6 +1223,8 @@ class _FormasPagoCard extends StatelessWidget {
     required this.formasAsync,
     required this.isPagado,
     required this.canAddForma,
+    required this.canUpdatePending,
+    required this.canDeletePersisted,
     required this.saving,
     required this.formasCatalogLoading,
     required this.onAddForma,
@@ -1167,6 +1234,8 @@ class _FormasPagoCard extends StatelessWidget {
   final AsyncValue<List<PsFormaPagoItem>> formasAsync;
   final bool isPagado;
   final bool canAddForma;
+  final bool canUpdatePending;
+  final bool canDeletePersisted;
   final bool saving;
   final bool formasCatalogLoading;
   final VoidCallback onAddForma;
@@ -1190,7 +1259,9 @@ class _FormasPagoCard extends StatelessWidget {
                   ),
                 ),
                 FilledButton.icon(
-                  onPressed: (!formasCatalogLoading && canAddForma) ? onAddForma : null,
+                  onPressed: (!formasCatalogLoading && canAddForma)
+                      ? onAddForma
+                      : null,
                   icon: const Icon(Icons.add),
                   label: const Text('Agregar'),
                 ),
@@ -1212,15 +1283,16 @@ class _FormasPagoCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text('${item.form} - ${_money(item.impp)}'),
                       subtitle: aut.isEmpty ? null : Text('Ref: $aut'),
-                      trailing: isPagado
-                          ? null
-                          : IconButton(
+                      trailing:
+                          (isPagado ? canDeletePersisted : canUpdatePending)
+                          ? IconButton(
                               tooltip: 'Eliminar',
                               onPressed: saving
                                   ? null
                                   : () async => onDeleteForma(item),
                               icon: const Icon(Icons.delete_outline),
-                            ),
+                            )
+                          : null,
                     );
                   }).toList(),
                 );
@@ -1308,7 +1380,9 @@ class _FormaDialogState extends State<_FormaDialog> {
             DropdownButtonFormField<String>(
               initialValue: _form,
               items: widget.formasDisponibles
-                  .map((item) => DropdownMenuItem(value: item, child: Text(item)))
+                  .map(
+                    (item) => DropdownMenuItem(value: item, child: Text(item)),
+                  )
                   .toList(),
               onChanged: (value) {
                 if (value == null) return;
@@ -1327,7 +1401,9 @@ class _FormaDialogState extends State<_FormaDialog> {
             const SizedBox(height: 10),
             TextField(
               controller: _imppCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(
                 labelText: 'Importe',
                 border: OutlineInputBorder(),
@@ -1343,7 +1419,9 @@ class _FormaDialogState extends State<_FormaDialog> {
                   isDense: true,
                 ),
                 child: Text(
-                  (_aut ?? '').trim().isEmpty ? 'Sin referencia asignada' : _aut!,
+                  (_aut ?? '').trim().isEmpty
+                      ? 'Sin referencia asignada'
+                      : _aut!,
                 ),
               ),
               const SizedBox(height: 8),
@@ -1358,10 +1436,7 @@ class _FormaDialogState extends State<_FormaDialog> {
             ],
             if ((_error ?? '').trim().isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: const TextStyle(color: Colors.red),
-              ),
+              Text(_error!, style: const TextStyle(color: Colors.red)),
             ],
           ],
         ),
@@ -1371,10 +1446,7 @@ class _FormaDialogState extends State<_FormaDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: _save,
-          child: const Text('Guardar'),
-        ),
+        FilledButton(onPressed: _save, child: const Text('Guardar')),
       ],
     );
   }
@@ -1390,7 +1462,9 @@ class _FormaDialogState extends State<_FormaDialog> {
     final needsAut = _formRequiereReferenciaTipo(_form);
     final aut = (_aut ?? '').trim();
     if (needsAut && aut.isEmpty) {
-      setState(() => _error = 'La forma seleccionada requiere autorización/referencia');
+      setState(
+        () => _error = 'La forma seleccionada requiere autorización/referencia',
+      );
       return;
     }
     if (!isEfectivo && (impp - widget.maxNoEfectivo) > 0.0001) {
@@ -1413,7 +1487,9 @@ class _FormaDialogState extends State<_FormaDialog> {
   Future<void> _generateReferencia() async {
     final impt = double.tryParse(_imppCtrl.text.trim().replaceAll(',', '.'));
     if (impt == null || impt <= 0) {
-      setState(() => _error = 'Capture un importe válido antes de asignar referencia');
+      setState(
+        () => _error = 'Capture un importe válido antes de asignar referencia',
+      );
       return;
     }
     if (_formRequiereReferenciaTipo(_form) &&
@@ -1653,4 +1729,3 @@ String _defaultFormaInicial(List<String> formas) {
   if (formas.contains('EFECTIVO')) return 'EFECTIVO';
   return formas.isNotEmpty ? formas.first : 'EFECTIVO';
 }
-

@@ -11,6 +11,16 @@ class CsdApi {
 
   final Dio _dio;
 
+  /// CRUD efectivo de FACTURA_CSD, incluidos los guards administrativos.
+  Future<CsdCapabilities> capacidades() async {
+    final res = await _dio.get<dynamic>('/cfdi/csd/capacidades');
+    final data = res.data;
+    if (data is! Map) {
+      throw const FormatException('Respuesta inválida de capacidades CSD.');
+    }
+    return CsdCapabilities.fromJson(Map<String, dynamic>.from(data));
+  }
+
   Future<void> actualizarPermisos(
     CsdModel csd,
     bool factura,
@@ -52,6 +62,25 @@ class CsdApi {
         .whereType<Map>()
         .map((row) => CsdModel.fromJson(Map<String, dynamic>.from(row)))
         .toList();
+  }
+
+  /// Estado CSD mínimo para los folios visibles de QUADRUM.
+  Future<Map<String, CsdFolioEstado>> estadosPorFolios(
+    List<String> idFols,
+  ) async {
+    if (idFols.isEmpty) return const {};
+    final res = await _dio.post<dynamic>(
+      '/cfdi/csd/folios/estado',
+      data: {'idFols': idFols},
+    );
+    final data = res.data;
+    if (data is! List) return const {};
+    final result = <String, CsdFolioEstado>{};
+    for (final row in data.whereType<Map>()) {
+      final estado = CsdFolioEstado.fromJson(Map<String, dynamic>.from(row));
+      if (estado.idFol.isNotEmpty) result[estado.idFol] = estado;
+    }
+    return result;
   }
 
   /// Da de alta o renueva el certificado de una razon social.

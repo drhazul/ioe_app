@@ -1,3 +1,4 @@
+import 'package:ioe_app/features/masterdata/access/access_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,7 +23,7 @@ class GruposBackendPage extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: !canWriteAccess(context) ? null : FloatingActionButton(
         onPressed: () => _GrupoBackendForm.show(context, ref),
         child: const Icon(Icons.add),
       ),
@@ -104,7 +105,7 @@ class _GruposBackendListState extends State<_GruposBackendList> {
                     value: selected.contains(mod.id),
                     title: Text('${mod.codigo} - ${mod.nombre}'),
                     subtitle: Text(mod.activo ? 'Activo' : 'Inactivo'),
-                    onChanged: (val) {
+                    onChanged: !canWriteAccess(context) ? null : (val) {
                       setState(() {
                         if (val == true) {
                           selected.add(mod.id);
@@ -120,7 +121,7 @@ class _GruposBackendListState extends State<_GruposBackendList> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+          ElevatedButton(onPressed: !canWriteAccess(context) ? null : () => Navigator.pop(ctx, true), child: const Text('Guardar')),
         ],
       ),
     );
@@ -272,8 +273,8 @@ class _GrupoRow extends StatelessWidget {
           spacing: 8,
           children: [
             IconButton(onPressed: onAssign, icon: const Icon(Icons.link)),
-            IconButton(onPressed: onEdit, icon: const Icon(Icons.edit)),
-            IconButton(onPressed: onDelete, icon: const Icon(Icons.delete, color: Colors.red)),
+            IconButton(onPressed: canWriteAccess(context) ? onEdit : null, icon: const Icon(Icons.edit)),
+            IconButton(onPressed: canWriteAccess(context) ? onDelete : null, icon: const Icon(Icons.delete, color: Colors.red)),
           ],
         ),
       ),

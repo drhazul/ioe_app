@@ -6,16 +6,19 @@ class UsersApi {
   final Dio dio;
   UsersApi(this.dio);
 
-  Future<List<UserModel>> fetchUsers() async {
-    // cache-buster to avoid stale 304 responses on web
-    final res = await dio.get('/users', queryParameters: {'_': DateTime.now().millisecondsSinceEpoch});
-    final list = (res.data as List<dynamic>).map((e) => UserModel.fromJson(Map<String, dynamic>.from(e))).toList();
-    return list;
+  Future<List<UserModel>> fetchAdministrativeUsers() async {
+    final res = await dio.get('/users/administracion/lista');
+    return (res.data as List<dynamic>).map((e) => UserModel.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
+  Future<bool> canAdministerUsers() async {
+    final res = await dio.get('/users/administracion/capacidades');
+    return (res.data as Map)['canAdminister'] == true;
   }
 
   Future<UserModel> fetchUser(int id) async {
     // cache-buster to avoid stale 304 responses on web
-    final res = await dio.get('/users/$id', queryParameters: {'_': DateTime.now().millisecondsSinceEpoch});
+    final res = await dio.get('/users/administracion/$id', queryParameters: {'_': DateTime.now().millisecondsSinceEpoch});
     return UserModel.fromJson(Map<String, dynamic>.from(res.data as Map));
   }
 

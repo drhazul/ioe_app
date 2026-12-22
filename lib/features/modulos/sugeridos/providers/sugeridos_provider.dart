@@ -1,10 +1,31 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/dio_provider.dart';
+import '../../../masterdata/access/access_models.dart';
+import '../../../masterdata/access/access_providers.dart';
 import '../../punto_venta/cotizaciones/detalle_cot/jrq_api.dart';
 import '../../punto_venta/cotizaciones/detalle_cot/jrq_models.dart';
 import '../data/sugeridos_api.dart';
 import '../domain/sugeridos_models.dart';
+
+const sugeridosCalculoCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_SUG',
+  backendCode: 'sugeridos',
+);
+
+const ordenesCompraCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_ORD_COMP',
+  backendCode: 'sugeridos',
+);
+
+final sugeridosCalculoCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(sugeridosCalculoCrudQuery);
+
+final ordenesCompraCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(ordenesCompraCrudQuery);
+
+bool canCreatePurchaseOrder(EffectiveFrontCrudPermission? permission) =>
+    permission != null && permission.canRead && permission.canCreate;
 
 class SugeridosFilters {
   const SugeridosFilters({
@@ -146,9 +167,23 @@ final sugeridoDetalleProvider = FutureProvider.autoDispose
       return ref.read(sugeridosApiProvider).fetchOne(nped);
     });
 
+final ordenesSucursalesProvider = FutureProvider.autoDispose<List<String>>((
+  ref,
+) async {
+  final permission = await ref.watch(
+    ordenesCompraCrudPermissionProvider.future,
+  );
+  if (!permission.canRead) throw StateError('Sin permiso de lectura');
+  return ref.read(sugeridosApiProvider).sucursales(ordenes: true);
+});
+
 final sugeridosSucursalesProvider = FutureProvider.autoDispose<List<String>>((
   ref,
-) {
+) async {
+  final permission = await ref.watch(
+    sugeridosCalculoCrudPermissionProvider.future,
+  );
+  if (!permission.canRead) throw StateError('Sin permiso de lectura');
   return ref.read(sugeridosApiProvider).sucursales();
 });
 
@@ -164,13 +199,13 @@ final sugeridosProveedoresProvider =
     });
 
 final sugeridosJrqDepaProvider = FutureProvider.autoDispose<List<JrqDepaModel>>(
-  (ref) => JrqApi(ref.read(dioProvider)).fetchDepa(),
+  (ref) => JrqApi(ref.read(dioProvider), front: 'DAT_JAA_SUG').fetchDepa(),
 );
 
 final sugeridosJrqSubdProvider = FutureProvider.autoDispose
     .family<List<JrqSubdModel>, String>((ref, key) async {
       final parents = _decodeNumberKey(key);
-      final api = JrqApi(ref.read(dioProvider));
+      final api = JrqApi(ref.read(dioProvider), front: 'DAT_JAA_SUG');
       if (parents.isEmpty) return api.fetchSubd();
       final rows = await Future.wait(
         parents.map((depa) => api.fetchSubd(depa: depa)),
@@ -184,7 +219,7 @@ final sugeridosJrqSubdProvider = FutureProvider.autoDispose
 final sugeridosJrqClasProvider = FutureProvider.autoDispose
     .family<List<JrqClasModel>, String>((ref, key) async {
       final parents = _decodeNumberKey(key);
-      final api = JrqApi(ref.read(dioProvider));
+      final api = JrqApi(ref.read(dioProvider), front: 'DAT_JAA_SUG');
       if (parents.isEmpty) return api.fetchClas();
       final rows = await Future.wait(
         parents.map((subd) => api.fetchClas(subd: subd)),
@@ -198,7 +233,7 @@ final sugeridosJrqClasProvider = FutureProvider.autoDispose
 final sugeridosJrqSclaProvider = FutureProvider.autoDispose
     .family<List<JrqSclaModel>, String>((ref, key) async {
       final parents = _decodeNumberKey(key);
-      final api = JrqApi(ref.read(dioProvider));
+      final api = JrqApi(ref.read(dioProvider), front: 'DAT_JAA_SUG');
       if (parents.isEmpty) return api.fetchScla();
       final rows = await Future.wait(
         parents.map((clas) => api.fetchScla(clas: clas)),
@@ -212,7 +247,7 @@ final sugeridosJrqSclaProvider = FutureProvider.autoDispose
 final sugeridosJrqScla2Provider = FutureProvider.autoDispose
     .family<List<JrqScla2Model>, String>((ref, key) async {
       final parents = _decodeNumberKey(key);
-      final api = JrqApi(ref.read(dioProvider));
+      final api = JrqApi(ref.read(dioProvider), front: 'DAT_JAA_SUG');
       if (parents.isEmpty) return api.fetchScla2();
       final rows = await Future.wait(
         parents.map((scla) => api.fetchScla2(scla: scla)),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -34,6 +36,18 @@ const double _tableWidth =
     _colDifCtopWidth +
     _colExtWidth;
 const double _tableContentWidth = _tableWidth + _tableRowHorizontalPadding * 2;
+const _conteosPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_ALM',
+  backendCode: 'conteos',
+);
+const _detallePermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_ALM',
+  backendCode: 'datdetsvr',
+);
+const _capturasPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_CONT_CAPTURA',
+  backendCode: 'capturas',
+);
 
 class InventarioDetallePage extends ConsumerStatefulWidget {
   const InventarioDetallePage({super.key, required this.cont});
@@ -71,39 +85,55 @@ class _InventarioDetallePageState extends ConsumerState<InventarioDetallePage> {
     final summaryAsync = ref.watch(
       inventarioDetalleSummaryProvider(widget.cont),
     );
+    final conteosPermissions = ref
+        .watch(effectiveFrontCrudPermissionProvider(_conteosPermissionQuery))
+        .asData
+        ?.value;
+    final detallePermissions = ref
+        .watch(effectiveFrontCrudPermissionProvider(_detallePermissionQuery))
+        .asData
+        ?.value;
+    final capturasPermissions = ref
+        .watch(effectiveFrontCrudPermissionProvider(_capturasPermissionQuery))
+        .asData
+        ?.value;
 
     return Scaffold(
       appBar: AppBar(
         title: Text('Detalle ${widget.cont}'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refrescar',
-            onPressed: () {
-              ref.invalidate(inventarioDetalleProvider(query));
-              ref.invalidate(inventarioDetalleSummaryProvider(widget.cont));
-            },
-          ),
-          IconButton(
-            icon: _syncingCapturas
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.sync_alt),
-            tooltip: _syncingCapturas
-                ? 'Sincronizando capturas...'
-                : 'Resincronizar desde capturas',
-            onPressed: _syncingCapturas
-                ? null
-                : () => _syncCapturasFromDetalle(query),
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf),
-            tooltip: 'Exportar PDF',
-            onPressed: () => _exportPdf(detalleAsync, summaryAsync),
-          ),
+          if (conteosPermissions?.canRead == true)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refrescar',
+              onPressed: () {
+                ref.invalidate(inventarioDetalleProvider(query));
+                ref.invalidate(inventarioDetalleSummaryProvider(widget.cont));
+              },
+            ),
+          if (conteosPermissions?.canUpdate == true &&
+              capturasPermissions?.canRead == true)
+            IconButton(
+              icon: _syncingCapturas
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_alt),
+              tooltip: _syncingCapturas
+                  ? 'Sincronizando capturas...'
+                  : 'Resincronizar desde capturas',
+              onPressed: _syncingCapturas
+                  ? null
+                  : () => _syncCapturasFromDetalle(query),
+            ),
+          if (conteosPermissions?.canRead == true)
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf),
+              tooltip: 'Exportar PDF',
+              onPressed: () => _exportPdf(detalleAsync, summaryAsync),
+            ),
         ],
       ),
       body: detalleAsync.when(
@@ -202,6 +232,8 @@ class _InventarioDetallePageState extends ConsumerState<InventarioDetallePage> {
                                   ),
                                   sliver: _TableRowsSliver(
                                     data: filteredData,
+                                    canUpdate:
+                                        detallePermissions?.canUpdate == true,
                                     contStatus: summaryAsync.asData?.value.esta,
                                     onRefresh: () async {
                                       ref.invalidate(
@@ -792,9 +824,15 @@ class _TableHeaderDelegate extends SliverPersistentHeaderDelegate {
 }
 
 class _TableRowsSliver extends ConsumerStatefulWidget {
-  const _TableRowsSliver({required this.data, this.contStatus, this.onRefresh});
+  const _TableRowsSliver({
+    required this.data,
+    required this.canUpdate,
+    this.contStatus,
+    this.onRefresh,
+  });
 
   final List<DatDetSvrModel> data;
+  final bool canUpdate;
   final String? contStatus;
   final Future<void> Function()? onRefresh;
 
@@ -916,7 +954,10 @@ class _TableRowsSliverState extends ConsumerState<_TableRowsSliver> {
                   child: Switch.adaptive(
                     value: _extValue(m),
                     onChanged:
-                        (m.id == null || _updating.contains(m.id) || isAdjusted)
+                        (m.id == null ||
+                            _updating.contains(m.id) ||
+                            isAdjusted ||
+                            !widget.canUpdate)
                         ? null
                         : (v) => _toggleExt(m, v),
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

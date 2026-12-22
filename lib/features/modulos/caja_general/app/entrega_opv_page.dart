@@ -50,6 +50,82 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionsAsync = ref.watch(cajaGeneralPermisosProvider);
+    if (permissionsAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (permissionsAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'No se pudieron verificar permisos de Caja General.',
+        ),
+      );
+    }
+    final permissions = permissionsAsync.asData?.value;
+    if (permissions?.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'No tienes permiso de lectura para Caja General.',
+        ),
+      );
+    }
+    if (permissions?.canCreate != true || permissions?.canUpdate != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'El resumen OPV requiere permisos R, C y U.',
+        ),
+      );
+    }
+
+    final sucursalesAsync = ref.watch(cajaGeneralSucursalesProvider);
+    if (sucursalesAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (sucursalesAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'No se pudieron verificar sucursales autorizadas.',
+        ),
+      );
+    }
+    final sucursales = sucursalesAsync.asData?.value ?? const [];
+    if (!sucursales.any(
+      (sucursal) =>
+          sucursal.suc.trim().toUpperCase() == widget.suc.trim().toUpperCase(),
+    )) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'Sucursal no autorizada para Caja General.',
+        ),
+      );
+    }
+
+    final jefeAsync = ref.watch(cajaGeneralJefeContabilidadProvider);
+    if (jefeAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (jefeAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'No se pudo verificar el rol para Entrega OPV.',
+        ),
+      );
+    }
+    if (jefeAsync.asData?.value == true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entrega OPV')),
+        body: const _ErrorBlock(
+          message: 'Entrega OPV bloqueada para rol JEFE DE CONTABILIDAD.',
+        ),
+      );
+    }
+
     final filtros = CajaGeneralFiltros(
       suc: widget.suc,
       fecha: widget.fecha,
@@ -60,7 +136,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
     final isLoading = resumenAsync.isLoading;
     final isClosedForRefresh =
         (resumenAsync.asData?.value.header?.esta ?? '').trim().toUpperCase() ==
-            'CERRADO';
+        'CERRADO';
 
     return Scaffold(
       appBar: AppBar(
@@ -84,7 +160,8 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
         data: (resumen) {
           _syncImpeInputs(resumen.formasPago);
           final header = resumen.header;
-          final isClosed = (header?.esta ?? '').trim().toUpperCase() == 'CERRADO';
+          final isClosed =
+              (header?.esta ?? '').trim().toUpperCase() == 'CERRADO';
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -128,28 +205,40 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                 runSpacing: 8,
                 children: [
                   FilledButton.icon(
-                    onPressed: _submitting || isClosed
+                    onPressed:
+                        _submitting ||
+                            isClosed ||
+                            permissions?.canCreate != true
                         ? null
                         : () => _cerrarEntrega(resumen),
                     icon: const Icon(Icons.lock),
                     label: const Text('Cerrar entrega'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _submitting || !isClosed
+                    onPressed:
+                        _submitting ||
+                            !isClosed ||
+                            permissions?.canUpdate != true
                         ? null
                         : () => _reactivarEntrega(),
                     icon: const Icon(Icons.lock_open),
                     label: const Text('Reactivar entrega'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _submitting ? null : _generarReporte,
+                    onPressed: _submitting || permissions?.canRead != true
+                        ? null
+                        : _generarReporte,
                     icon: const Icon(Icons.picture_as_pdf),
                     label: const Text('Generar reporte'),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              _formasTable(resumen.formasPago, isClosed: isClosed),
+              _formasTable(
+                resumen.formasPago,
+                isClosed: isClosed,
+                canCreate: permissions?.canCreate == true,
+              ),
               const SizedBox(height: 10),
               _simpleTable(
                 title: 'Resumen transacciones',
@@ -187,7 +276,11 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
     );
   }
 
-  Widget _formasTable(List<CajaGeneralFormaPago> formas, {required bool isClosed}) {
+  Widget _formasTable(
+    List<CajaGeneralFormaPago> formas, {
+    required bool isClosed,
+    required bool canCreate,
+  }) {
     final totalImpt = formas.fold<double>(0, (sum, row) => sum + row.impt);
     final totalImpr = formas.fold<double>(0, (sum, row) => sum + row.impr);
     final totalImpe = formas.fold<double>(0, (sum, row) {
@@ -234,7 +327,8 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                           Tooltip(
                             message: 'Doble clic para ver detalle',
                             child: InkWell(
-                              onDoubleTap: () => _showDetalleFormaDialog(row.form),
+                              onDoubleTap: () =>
+                                  _showDetalleFormaDialog(row.form),
                               child: Text(row.form),
                             ),
                           ),
@@ -246,10 +340,11 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                             width: 110,
                             child: TextField(
                               controller: ctrl,
-                              enabled: !isClosed,
-                              keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
+                              enabled: !isClosed && canCreate,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               decoration: const InputDecoration(
                                 isDense: true,
                                 border: OutlineInputBorder(),
@@ -343,6 +438,8 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
   }
 
   Future<void> _showDetalleFormaDialog(String form) async {
+    if (!await _ensureOperation(CajaGeneralCrudAction.read)) return;
+    if (!mounted) return;
     final normalizedForm = form.trim().toUpperCase();
     if (normalizedForm.isEmpty) return;
 
@@ -353,7 +450,9 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
         content: SizedBox(
           width: 860,
           child: FutureBuilder<List<CajaGeneralFormaDetalle>>(
-            future: ref.read(cajaGeneralApiProvider).fetchDetalleFormaOpv(
+            future: ref
+                .read(cajaGeneralApiProvider)
+                .fetchDetalleFormaOpv(
                   suc: widget.suc,
                   fecha: widget.fecha,
                   opv: widget.opv,
@@ -392,7 +491,10 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                 );
               }
 
-              final total = items.fold<double>(0, (sum, item) => sum + item.impt);
+              final total = items.fold<double>(
+                0,
+                (sum, item) => sum + item.impt,
+              );
 
               return Column(
                 mainAxisSize: MainAxisSize.min,
@@ -432,8 +534,9 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                                 const DataCell(
                                   Text(
                                     'TOTAL',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.w700),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                                 const DataCell(Text('')),
@@ -471,18 +574,22 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
   }
 
   Future<void> _cerrarEntrega(CajaGeneralOpvResumen resumen) async {
+    if (!await _ensureOperation(CajaGeneralCrudAction.create)) return;
     setState(() => _submitting = true);
     try {
       final entregas = resumen.formasPago
           .map(
             (forma) => CerrarEntregaFormaInput(
               form: forma.form,
-              impe: double.tryParse(_impeControllers[forma.form]?.text ?? '') ??
+              impe:
+                  double.tryParse(_impeControllers[forma.form]?.text ?? '') ??
                   forma.impe,
             ),
           )
           .toList(growable: false);
-      await ref.read(cajaGeneralApiProvider).cerrarEntregaOpv(
+      await ref
+          .read(cajaGeneralApiProvider)
+          .cerrarEntregaOpv(
             suc: widget.suc,
             fecha: widget.fecha,
             opv: widget.opv,
@@ -504,9 +611,9 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(apiErrorMessage(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -515,6 +622,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
   }
 
   Future<void> _reactivarEntrega() async {
+    if (!await _ensureOperation(CajaGeneralCrudAction.update)) return;
     setState(() => _submitting = true);
     try {
       String? authPassword;
@@ -525,7 +633,11 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
         }
       }
 
-      await ref.read(cajaGeneralApiProvider).reactivarEntregaOpv(
+      if (!await _ensureOperation(CajaGeneralCrudAction.update)) return;
+
+      await ref
+          .read(cajaGeneralApiProvider)
+          .reactivarEntregaOpv(
             suc: widget.suc,
             fecha: widget.fecha,
             opv: widget.opv,
@@ -542,14 +654,14 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
           ),
         ),
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Entrega OPV reactivada.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Entrega OPV reactivada.')));
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(apiErrorMessage(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -590,8 +702,9 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                     labelText: 'Contraseña supervisor',
                     errorText: validationError,
                     suffixIcon: IconButton(
-                      tooltip:
-                          obscure ? 'Mostrar contraseña' : 'Ocultar contraseña',
+                      tooltip: obscure
+                          ? 'Mostrar contraseña'
+                          : 'Ocultar contraseña',
                       onPressed: () => setDialogState(() => obscure = !obscure),
                       icon: Icon(
                         obscure ? Icons.visibility : Icons.visibility_off,
@@ -605,10 +718,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   child: const Text('Cancelar'),
                 ),
-                FilledButton(
-                  onPressed: submit,
-                  child: const Text('Autorizar'),
-                ),
+                FilledButton(onPressed: submit, child: const Text('Autorizar')),
               ],
             );
           },
@@ -620,9 +730,12 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
   }
 
   Future<void> _generarReporte() async {
+    if (!await _ensureOperation(CajaGeneralCrudAction.read)) return;
     setState(() => _submitting = true);
     try {
-      final reporte = await ref.read(cajaGeneralApiProvider).fetchReporteOpv(
+      final reporte = await ref
+          .read(cajaGeneralApiProvider)
+          .fetchReporteOpv(
             suc: widget.suc,
             fecha: widget.fecha,
             opv: widget.opv,
@@ -637,16 +750,13 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
       if (kIsWeb) {
         await Printing.sharePdf(bytes: bytes, filename: fileName);
       } else {
-        await Printing.layoutPdf(
-          name: fileName,
-          onLayout: (_) async => bytes,
-        );
+        await Printing.layoutPdf(name: fileName, onLayout: (_) async => bytes);
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(apiErrorMessage(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
@@ -654,10 +764,32 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
     }
   }
 
+  Future<bool> _ensureOperation(CajaGeneralCrudAction action) async {
+    final allowed = await cajaGeneralOperationAuthorized(
+      ref: ref,
+      suc: widget.suc,
+      action: action,
+    );
+    if (!mounted) return false;
+    if (allowed) return true;
+    final actionLabel = switch (action) {
+      CajaGeneralCrudAction.read => 'lectura',
+      CajaGeneralCrudAction.create => 'cierre',
+      CajaGeneralCrudAction.update => 'reactivación',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Sucursal o permiso de $actionLabel no autorizado.'),
+      ),
+    );
+    return false;
+  }
+
   void _syncImpeInputs(List<CajaGeneralFormaPago> formas) {
     final keys = formas.map((e) => e.form).toSet();
-    final staleKeys =
-        _impeControllers.keys.where((key) => !keys.contains(key)).toList();
+    final staleKeys = _impeControllers.keys
+        .where((key) => !keys.contains(key))
+        .toList();
     for (final stale in staleKeys) {
       _impeControllers.remove(stale)?.dispose();
     }
@@ -676,31 +808,42 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
     final ventas = _asMapList(data['ventas']);
     final generatedAt = _asText(data['generatedAt']);
     final isGlobalReport = _reportTipo.toUpperCase() == 'GLOBAL';
-    final totalImpt = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPT']));
-    final totalImpr = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPR']));
-    final totalImpe = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPE']));
-    final totalDifd = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['DIFD']));
+    final totalImpt = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPT']),
+    );
+    final totalImpr = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPR']),
+    );
+    final totalImpe = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPE']),
+    );
+    final totalDifd = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['DIFD']),
+    );
     final formsHeaders = isGlobalReport
         ? const ['FORM', 'NOM', 'IMPT', 'IMPR', 'IMPE', 'DIFD']
         : const ['FORM', 'NOM', 'IMPT'];
     final formsRows = [
-      ...forms
-        .map(
-          (row) => isGlobalReport
-              ? [
-                  _asText(row['FORM']),
-                  _asText(row['NOM']),
-                  _money(_asNumber(row['IMPT'])),
-                  _money(_asNumber(row['IMPR'])),
-                  _money(_asNumber(row['IMPE'])),
-                  _money(_asNumber(row['DIFD'])),
-                ]
-              : [
-                  _asText(row['FORM']),
-                  _asText(row['NOM']),
-                  _money(_asNumber(row['IMPT'])),
-                ],
-        ),
+      ...forms.map(
+        (row) => isGlobalReport
+            ? [
+                _asText(row['FORM']),
+                _asText(row['NOM']),
+                _money(_asNumber(row['IMPT'])),
+                _money(_asNumber(row['IMPR'])),
+                _money(_asNumber(row['IMPE'])),
+                _money(_asNumber(row['DIFD'])),
+              ]
+            : [
+                _asText(row['FORM']),
+                _asText(row['NOM']),
+                _money(_asNumber(row['IMPT'])),
+              ],
+      ),
       if (isGlobalReport)
         [
           'TOTALES',
@@ -711,11 +854,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
           _money(totalDifd),
         ]
       else
-        [
-          'TOTALES',
-          '',
-          _money(totalImpt),
-        ],
+        ['TOTALES', '', _money(totalImpt)],
     ];
 
     final doc = pw.Document();
@@ -726,10 +865,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
         build: (context) => [
           pw.Text(
             'REPORTE ENTREGA OPV',
-            style: pw.TextStyle(
-              fontSize: 16,
-              fontWeight: pw.FontWeight.bold,
-            ),
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
           pw.Text(
@@ -745,11 +881,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
               ['TRN', _asNumber(header['TRN']).toStringAsFixed(0)],
               ['DIF', _money(_asNumber(header['DIF']))],
             ]),
-          _pdfTable(
-            'Formas de pago',
-            formsHeaders,
-            formsRows,
-          ),
+          _pdfTable('Formas de pago', formsHeaders, formsRows),
           _pdfTable(
             'Resumen transacciones',
             const ['AUT', 'DESC', 'CTA', 'TOTAL'],
@@ -793,9 +925,7 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
           style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11),
         ),
         pw.SizedBox(height: 4),
-        ...rows.map(
-          (item) => pw.Text('${item[0]}: ${item[1]}'),
-        ),
+        ...rows.map((item) => pw.Text('${item[0]}: ${item[1]}')),
         pw.SizedBox(height: 10),
       ],
     );
@@ -806,7 +936,9 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
     List<String> headers,
     List<List<String>> rows,
   ) {
-    final safeRows = rows.isEmpty ? <List<String>>[List.filled(headers.length, '-')] : rows;
+    final safeRows = rows.isEmpty
+        ? <List<String>>[List.filled(headers.length, '-')]
+        : rows;
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -818,11 +950,17 @@ class _EntregaOpvPageState extends ConsumerState<EntregaOpvPage> {
         pw.TableHelper.fromTextArray(
           headers: headers,
           data: safeRows,
-          headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
+          headerStyle: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 9,
+          ),
           cellStyle: const pw.TextStyle(fontSize: 9),
           headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
           border: pw.TableBorder.all(color: PdfColors.grey600, width: 0.3),
-          cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          cellPadding: const pw.EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: 3,
+          ),
         ),
         pw.SizedBox(height: 10),
       ],
@@ -913,7 +1051,9 @@ class _HeaderCard extends StatelessWidget {
               Text(
                 'Validación: ${validation!.status} - ${validation!.message}',
                 style: TextStyle(
-                  color: validation!.ok ? Colors.green.shade700 : Colors.red.shade700,
+                  color: validation!.ok
+                      ? Colors.green.shade700
+                      : Colors.red.shade700,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -926,13 +1066,10 @@ class _HeaderCard extends StatelessWidget {
 }
 
 class _ErrorBlock extends StatelessWidget {
-  const _ErrorBlock({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorBlock({required this.message, this.onRetry});
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -944,11 +1081,12 @@ class _ErrorBlock extends StatelessWidget {
           children: [
             Text(message),
             const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
-            ),
+            if (onRetry != null)
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
           ],
         ),
       ),

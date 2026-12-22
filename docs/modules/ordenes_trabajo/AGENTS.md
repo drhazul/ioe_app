@@ -105,7 +105,7 @@
 - cambio/merma UI (2026-04-21): `Autorizar` y `Retrabajo` solo son visibles para `admin`, `ANALISTA_INV` e `INVJEF`; `Solicitar autorización` deja siempre el caso en `selCtrlOrd=14`, y tras autorizar el modal queda solo lectura con impresión de formato/saldo.
 - cambio/merma UI (2026-04-22): en la sección `Nueva ORD` siempre mostrar `Diferencia` y el texto de saldo (`a favor`, `en contra` o `sin diferencia`) usando el cálculo del contexto actual.
 - panel ORDs (2026-04-21): `ANALISTA_INV` e `INVJEF` atienden revisión de cambio/merma (`selCtrlOrd=14`); la visibilidad de flujos del listado depende de la matriz configurada en backend. En operativo se muestra también la solicitud `TIPOM=1` con `SIN FLUJO` si está pendiente de autorización (`selCtrlOrd=14`).
-- panel ORDs: `ANALISTA_INV` e `INVJEF` reciben todas las sucursales de `DAT_SUC` desde backend; los demás roles conservan las sucursales autorizadas por usuario.
+- panel ORDs: todos los roles, incluidos `ANALISTA_INV` e `INVJEF`, usan las sucursales autorizadas por `USR_MOD_SUC` para `DAT_JAO_ORD`; sin asignaciones específicas, backend limita a la sucursal propia válida. Solo el grupo Front total explícito habilita alcance global.
 - detalle ORD: si `selCtrlOrd=14`, no se permite guardar cambios mientras Inventarios revisa la solicitud.
 - panel ORDs (2026-05-06): `ANALISTA_INV` e `INVJEF` pueden consultar catálogo de asignados del panel sin bloqueo de rol para evitar error de carga en filtros.
 - panel ORDs (2026-05-06): backend restablece criterio de cola para inventarios (`selCtrlOrd=14`) en `sp_ordenes_trabajo_panel`; la UI debe reflejar resultados devueltos por API sin relajar ese filtro.
@@ -139,3 +139,9 @@
 - Cambio/merma: el detalle operativo ofrece `Cancelar solicitud` para ORDs en 9.1/9.2 antes de crear la ORD derivada; solicita motivo, confirma regreso a `ESTSEGU=8`, conserva colaborador/laboratorio asignados y refresca el panel al terminar. No mostrarlo en Consulta Estado ni en procesos finalizados.
 - Cambio/merma parcial: tras autorizar, informar la ORD derivada por la cantidad afectada y mostrar `IORD_REMANENTE` cuando el backend genere una orden activa por `CTD - CTD_C_M`; la orden remanente conserva el artículo original y sigue en flujo `8`.
 - Cambio material parcial: si `CTD_C_M < CTD` original, conservar la misma IORD original activa en flujo `3` con el artículo original y `CTD = CTD - CTD_C_M`; la nueva IORD queda en flujo `3` con el artículo nuevo y `CTD = CTD_C_M`. Si el cambio es total, mantener el cierre actual de la ORD original. Esta regla no modifica el proceso de merma.
+- `DAT_JAO_REP`: la ruta directa, carga de panel, detalle y Excel requieren R del par Front/Backend exacto. En reportes, ocultar Opciones de Trabajo y mantener detalles solo lectura; no modificar roles, filtros ni reglas de flujo existentes.
+
+
+- Cambio material, Merma y Aplicar merma o cambio son mutaciones del panel operativo solamente; no mostrarlas en consulta estado, anuladas ni entregadas, aun para administradores.
+- CRUD `DAT_JAO_ORD` es un segundo control, además de rol, `allowedActions`, estado y tipo de flujo. Crear captura o solicitar autorización requiere R+C+U; editar captura, retrabajo y aplicar merma/cambio requieren R+U; cancelar requiere R+U+D; autorizar/cerrar requiere R+C+U+D. El contexto puede reparar staging/reservas: no tratar su GET como garantía de solo lectura; API vuelve a exigir U antes de cambiar datos.
+- Los selectores de sucursal de Ordenes deben respetar `accesoTotal` explícito que devuelve API o filtrar estrictamente con `allowedSucs`. No usar rol/claim `ADMIN` ni arreglo vacío como alcance global. La API sigue siendo autoridad para cada solicitud.

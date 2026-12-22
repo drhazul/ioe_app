@@ -57,3 +57,27 @@ Enlaces relacionados:
 ## Tiempo de espera de sesión — preproducción (2026-12-08)
 
 Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.
+
+
+## Ventas: acceso y validación local (2026-12-11)
+
+Ventas: búsqueda de cliente disponible y porcentajes guardados se sincronizan al recibir proyección. Selectores consultan sucursales autorizadas de API sin reglas fijas por usuario; permisos de edición se reciben de API. Pruebas locales; UAT pendiente.
+
+
+## Material de Flutter (2026-12-11)
+
+Home, router y ventas usan `package:flutter/material.dart`, compatible con las localizaciones y temas de `MaterialApp`; no mezclar con widgets de `material_ui`. Validación local con prueba de widget y hot reload; UAT de ventas pendiente.
+
+## Permisos CRUD por Grupo Front (2026-12-19)
+
+La pantalla Grupos (Front) carga la matriz completa con GET `/access/grupos-front/:id/permisos-crud` y persiste cada Front por PUT `/access/grupos-front/:id/permisos-crud-front`, enviando `expectedPermisos` como snapshot. La UI selecciona Front; API calcula los Backends desde catálogo canónico y propaga a todos la unión máxima de `canRead`, `canCreate`, `canUpdate`, `canDelete` y `activo`. `USR_MOD_SUC` sigue separado como alcance de sucursales.
+
+El PUT anterior por pares `/access/grupos-front/:id/permisos-crud` se conserva para compatibilidad: requiere snapshot completo, bloquea parejas no canónicas y revalida mapa/snapshot en transacción. No se encontraron escritores Flutter locales hacia esa ruta; clientes externos no están inventariados. La adopción del resolver para operaciones de cada módulo sigue siendo explícita y gradual. Análisis/tests técnicos y build no representan UAT ni despliegue.
+
+## Cambio de contraseña y auditoría (2026-12-13)
+
+La UI mantiene el contrato `POST /auth/change-password`. API filtra `currentPassword/newPassword` antes de escribir metadata de mutaciones en `AUDIT_LOG`; no hay cambio de formulario ni de payload. Prueba unitaria y build pasaron; persistencia DB no se verificó.
+
+## Inventarios CRUD (2026-12-18)
+
+Los permisos de lectura/operación se consultan por par Front/Backend; sucursales provienen de las asignaciones activas del módulo. Capturas usa `DAT_CONT_CAPTURA` por separado. No usar rol `1` ni sucursal `000` como bypass en estas pantallas. Restringir acciones en UI mejora el flujo, pero API aplica la autorización efectiva.

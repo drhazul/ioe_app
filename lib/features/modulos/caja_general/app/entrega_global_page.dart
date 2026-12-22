@@ -48,6 +48,54 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionsAsync = ref.watch(cajaGeneralPermisosProvider);
+    if (permissionsAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (permissionsAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Resumen Global Caja General')),
+        body: _ErrorBlock(
+          message: 'No se pudieron verificar permisos de Caja General.',
+          onRetry: () => ref.invalidate(cajaGeneralPermisosProvider),
+        ),
+      );
+    }
+    if (permissionsAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Resumen Global Caja General')),
+        body: const _ErrorBlock(
+          message: 'No tienes permiso de lectura para Caja General.',
+        ),
+      );
+    }
+
+    final sucursalesAsync = ref.watch(cajaGeneralSucursalesProvider);
+    if (sucursalesAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (sucursalesAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Resumen Global Caja General')),
+        body: _ErrorBlock(
+          message: 'No se pudieron verificar sucursales autorizadas.',
+          onRetry: () => ref.invalidate(cajaGeneralSucursalesProvider),
+        ),
+      );
+    }
+    final sucursales = sucursalesAsync.asData?.value ?? const [];
+    if (!sucursales.any(
+      (sucursal) =>
+          sucursal.suc.trim().toUpperCase() == widget.suc.trim().toUpperCase(),
+    )) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Resumen Global Caja General')),
+        body: const _ErrorBlock(
+          message: 'Sucursal no autorizada para Caja General.',
+        ),
+      );
+    }
+
     final filtros = CajaGeneralFiltros(
       suc: widget.suc,
       fecha: widget.fecha,
@@ -64,7 +112,8 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
             tooltip: 'Refrescar',
             onPressed: (_loadingReporte || _loadingExcel)
                 ? null
-                : () => ref.invalidate(cajaGeneralResumenGlobalProvider(filtros)),
+                : () =>
+                      ref.invalidate(cajaGeneralResumenGlobalProvider(filtros)),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -73,10 +122,12 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => _ErrorBlock(
           message: apiErrorMessage(error),
-          onRetry: () => ref.invalidate(cajaGeneralResumenGlobalProvider(filtros)),
+          onRetry: () =>
+              ref.invalidate(cajaGeneralResumenGlobalProvider(filtros)),
         ),
         data: (resumen) {
-          final hasPendings = resumen.hasPendingOpv || resumen.pendientes.isNotEmpty;
+          final hasPendings =
+              resumen.hasPendingOpv || resumen.pendientes.isNotEmpty;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -178,9 +229,12 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
   }
 
   Future<void> _generarReporteGlobal() async {
+    if (!await _ensureReadAccess()) return;
     setState(() => _loadingReporte = true);
     try {
-      final reporte = await ref.read(cajaGeneralApiProvider).fetchReporteGlobal(
+      final reporte = await ref
+          .read(cajaGeneralApiProvider)
+          .fetchReporteGlobal(
             suc: widget.suc,
             fecha: widget.fecha,
             tipo: _reportTipo,
@@ -193,16 +247,13 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
       if (kIsWeb) {
         await Printing.sharePdf(bytes: bytes, filename: fileName);
       } else {
-        await Printing.layoutPdf(
-          name: fileName,
-          onLayout: (_) async => bytes,
-        );
+        await Printing.layoutPdf(name: fileName, onLayout: (_) async => bytes);
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(apiErrorMessage(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
     } finally {
       if (mounted) {
         setState(() => _loadingReporte = false);
@@ -212,12 +263,12 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
 
   Future<void> _exportarExcelGlobal() async {
     if (_loadingExcel) return;
+    if (!await _ensureReadAccess()) return;
     setState(() => _loadingExcel = true);
     try {
-      final data = await ref.read(cajaGeneralApiProvider).fetchExcelGlobal(
-            suc: widget.suc,
-            fecha: widget.fecha,
-          );
+      final data = await ref
+          .read(cajaGeneralApiProvider)
+          .fetchExcelGlobal(suc: widget.suc, fecha: widget.fecha);
       final bytes = _buildExcelGlobalBytes(data);
       if (!mounted) return;
       if (bytes == null) {
@@ -241,9 +292,9 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(apiErrorMessage(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
     } finally {
       if (mounted) {
         setState(() => _loadingExcel = false);
@@ -292,9 +343,7 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
               ? null
               : _exportarExcelGlobal,
           icon: const Icon(Icons.table_view),
-          label: Text(
-            _loadingExcel ? 'Exportando...' : 'Exportar Excel',
-          ),
+          label: Text(_loadingExcel ? 'Exportando...' : 'Exportar Excel'),
         );
 
         if (isNarrow) {
@@ -322,6 +371,22 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
         );
       },
     );
+  }
+
+  Future<bool> _ensureReadAccess() async {
+    final allowed = await cajaGeneralOperationAuthorized(
+      ref: ref,
+      suc: widget.suc,
+      action: CajaGeneralCrudAction.read,
+    );
+    if (!mounted) return false;
+    if (allowed) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Sucursal o permiso de lectura no autorizado.'),
+      ),
+    );
+    return false;
   }
 
   Widget _pendientesTable(List<CajaGeneralPendiente> pendientes) {
@@ -399,6 +464,8 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
   Future<void> _showPendienteTransaccionesDialog(
     CajaGeneralPendiente pendiente,
   ) async {
+    if (!await _ensureReadAccess()) return;
+    if (!mounted) return;
     final opv = pendiente.opv.trim().toUpperCase();
     if (opv.isEmpty) return;
 
@@ -409,7 +476,9 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
         content: SizedBox(
           width: 980,
           child: FutureBuilder<List<CajaGeneralPendienteTransaccion>>(
-            future: ref.read(cajaGeneralApiProvider).fetchPendienteTransacciones(
+            future: ref
+                .read(cajaGeneralApiProvider)
+                .fetchPendienteTransacciones(
                   suc: widget.suc,
                   fecha: widget.fecha,
                   opv: opv,
@@ -449,7 +518,10 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
                 );
               }
 
-              final total = items.fold<double>(0, (sum, item) => sum + item.total);
+              final total = items.fold<double>(
+                0,
+                (sum, item) => sum + item.total,
+              );
 
               return Column(
                 mainAxisSize: MainAxisSize.min,
@@ -489,8 +561,9 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
                                 const DataCell(
                                   Text(
                                     'TOTAL',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.w700),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                                 const DataCell(Text('')),
@@ -572,29 +645,37 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
     final generatedAt = _asText(data['generatedAt']);
     final hasPendingOpv = _asBool(data['hasPendingOpv']);
     final isGlobalReport = _reportTipo.toUpperCase() == 'GLOBAL';
-    final totalImpt = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPT']));
-    final totalImpr = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPR']));
-    final totalImpe = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['IMPE']));
-    final totalDifd = forms.fold<double>(0, (sum, row) => sum + _asNumber(row['DIFD']));
+    final totalImpt = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPT']),
+    );
+    final totalImpr = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPR']),
+    );
+    final totalImpe = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['IMPE']),
+    );
+    final totalDifd = forms.fold<double>(
+      0,
+      (sum, row) => sum + _asNumber(row['DIFD']),
+    );
     final formsHeaders = isGlobalReport
         ? const ['FORM', 'IMPT', 'IMPR', 'IMPE', 'DIFD']
         : const ['FORM', 'IMPT'];
     final formsRows = [
-      ...forms
-        .map(
-          (row) => isGlobalReport
-              ? [
-                  _asText(row['FORM']),
-                  _money(_asNumber(row['IMPT'])),
-                  _money(_asNumber(row['IMPR'])),
-                  _money(_asNumber(row['IMPE'])),
-                  _money(_asNumber(row['DIFD'])),
-                ]
-              : [
-                  _asText(row['FORM']),
-                  _money(_asNumber(row['IMPT'])),
-                ],
-        ),
+      ...forms.map(
+        (row) => isGlobalReport
+            ? [
+                _asText(row['FORM']),
+                _money(_asNumber(row['IMPT'])),
+                _money(_asNumber(row['IMPR'])),
+                _money(_asNumber(row['IMPE'])),
+                _money(_asNumber(row['DIFD'])),
+              ]
+            : [_asText(row['FORM']), _money(_asNumber(row['IMPT']))],
+      ),
       if (isGlobalReport)
         [
           'TOTALES',
@@ -604,10 +685,7 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
           _money(totalDifd),
         ]
       else
-        [
-          'TOTALES',
-          _money(totalImpt),
-        ],
+        ['TOTALES', _money(totalImpt)],
     ];
 
     final doc = pw.Document();
@@ -618,10 +696,7 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
         build: (context) => [
           pw.Text(
             'REPORTE GLOBAL CAJA GENERAL',
-            style: pw.TextStyle(
-              fontSize: 16,
-              fontWeight: pw.FontWeight.bold,
-            ),
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
           pw.Text(
@@ -634,11 +709,7 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
                 : 'Sin OPV pendientes de cierre.',
           ),
           pw.SizedBox(height: 10),
-          _pdfTable(
-            'Formas global',
-            formsHeaders,
-            formsRows,
-          ),
+          _pdfTable('Formas global', formsHeaders, formsRows),
           _pdfTable(
             'Transacciones global',
             const ['AUT', 'DESC', 'CTA', 'TOTAL'],
@@ -693,7 +764,9 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
     List<String> headers,
     List<List<String>> rows,
   ) {
-    final safeRows = rows.isEmpty ? <List<String>>[List.filled(headers.length, '-')] : rows;
+    final safeRows = rows.isEmpty
+        ? <List<String>>[List.filled(headers.length, '-')]
+        : rows;
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -705,11 +778,17 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
         pw.TableHelper.fromTextArray(
           headers: headers,
           data: safeRows,
-          headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
+          headerStyle: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 9,
+          ),
           cellStyle: const pw.TextStyle(fontSize: 9),
           headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
           border: pw.TableBorder.all(color: PdfColors.grey600, width: 0.3),
-          cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          cellPadding: const pw.EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: 3,
+          ),
         ),
         pw.SizedBox(height: 10),
       ],
@@ -745,17 +824,9 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
       rows: formsGlobal,
     );
     resumenSheet.appendRow([_excelValue('')]);
-    _appendResumenTipoSection(
-      resumenSheet,
-      title: 'Formas VF',
-      rows: formsVf,
-    );
+    _appendResumenTipoSection(resumenSheet, title: 'Formas VF', rows: formsVf);
     resumenSheet.appendRow([_excelValue('')]);
-    _appendResumenTipoSection(
-      resumenSheet,
-      title: 'Formas CA',
-      rows: formsCa,
-    );
+    _appendResumenTipoSection(resumenSheet, title: 'Formas CA', rows: formsCa);
 
     final detalleSheet = excel['DETALLE TRANSACCIONES'];
     _appendExcelRow(detalleSheet, const [
@@ -960,13 +1031,10 @@ class _EntregaGlobalPageState extends ConsumerState<EntregaGlobalPage> {
 }
 
 class _ErrorBlock extends StatelessWidget {
-  const _ErrorBlock({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorBlock({required this.message, this.onRetry});
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -978,11 +1046,12 @@ class _ErrorBlock extends StatelessWidget {
           children: [
             Text(message),
             const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
-            ),
+            if (onRetry != null)
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
           ],
         ),
       ),

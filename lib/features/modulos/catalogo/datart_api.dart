@@ -3,9 +3,13 @@ import 'package:dio/dio.dart';
 import 'datart_models.dart';
 
 class DatArtApi {
-  DatArtApi(this.dio);
+  DatArtApi(this.dio, {this.catalogScope = false, this.readFront})
+      : assert(!catalogScope || readFront == null);
 
   final Dio dio;
+  final bool catalogScope;
+  final String? readFront;
+  String get _readPath => catalogScope ? '/datart/gestion' : readFront == null ? '/datart' : '/datart/consulta/${Uri.encodeComponent(readFront!)}';
 
   Future<List<DatArtModel>> fetchArticulos({
     String? suc,
@@ -57,7 +61,7 @@ class DatArtApi {
     if (sucExact == true) query['sucExact'] = 1;
 
     final res = await dio.get(
-      '/datart',
+      _readPath,
       queryParameters: query.isEmpty ? null : query,
     );
     if (res.data is List<dynamic>) {
@@ -123,7 +127,7 @@ class DatArtApi {
     if (view != null && view.trim().isNotEmpty) query['view'] = view.trim();
     if (sucExact == true) query['sucExact'] = 1;
 
-    final res = await dio.get('/datart', queryParameters: query);
+    final res = await dio.get(_readPath, queryParameters: query);
     final data = Map<String, dynamic>.from(res.data as Map);
     final items = (data['items'] as List<dynamic>? ?? [])
         .map((e) => DatArtModel.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -141,7 +145,7 @@ class DatArtApi {
   }
 
   Future<DatArtModel> fetchArticulo(String suc, String art, String upc) async {
-    final res = await dio.get('/datart/$suc/$art/$upc');
+    final res = await dio.get('$_readPath/$suc/$art/$upc');
     return DatArtModel.fromJson(Map<String, dynamic>.from(res.data as Map));
   }
 

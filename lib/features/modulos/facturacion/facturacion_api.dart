@@ -1,5 +1,18 @@
 import 'package:dio/dio.dart';
 
+class FacturacionSucursal {
+  const FacturacionSucursal({required this.suc, required this.desc});
+
+  final String suc;
+  final String desc;
+
+  factory FacturacionSucursal.fromJson(Map<String, dynamic> json) =>
+      FacturacionSucursal(
+        suc: (json['SUC'] ?? json['suc'] ?? '').toString().trim(),
+        desc: (json['DESC'] ?? json['desc'] ?? '').toString().trim(),
+      );
+}
+
 class FacturacionPendientesPage {
   const FacturacionPendientesPage({
     required this.data,
@@ -71,9 +84,14 @@ int _clampInt(int value, {required int min, required int max}) {
 }
 
 class FacturacionApi {
-  FacturacionApi(this.dio);
+  FacturacionApi(this.dio, {this.vistaConsulta = false});
 
   final Dio dio;
+  final bool vistaConsulta;
+
+  Options? get _readOptions => vistaConsulta
+      ? Options(headers: const {'x-ioe-vista': 'consulta'})
+      : null;
 
   String _folioPath(String idFol) => Uri.encodeComponent(idFol.trim());
   Map<String, dynamic> _asMap(dynamic value) =>
@@ -88,6 +106,18 @@ class FacturacionApi {
       out.add(id);
     }
     return out;
+  }
+
+  Future<List<FacturacionSucursal>> fetchSucursales() async {
+    final res = await dio.get('/facturacion/sucursales', options: _readOptions);
+    if (res.data is! List) return const <FacturacionSucursal>[];
+    return (res.data as List)
+        .whereType<Map>()
+        .map(
+          (row) => FacturacionSucursal.fromJson(Map<String, dynamic>.from(row)),
+        )
+        .where((sucursal) => sucursal.suc.isNotEmpty)
+        .toList();
   }
 
   Future<FacturacionPendientesPage> fetchPendientes({
@@ -118,6 +148,7 @@ class FacturacionApi {
     final res = await dio.get(
       '/facturacion/pendientes',
       queryParameters: query,
+      options: _readOptions,
     );
     final data = res.data;
     if (data is List) {
@@ -143,6 +174,7 @@ class FacturacionApi {
     final res = await dio.post(
       '/facturacion/pendientes/validar-idfols',
       data: <String, dynamic>{'idFols': ids},
+      options: _readOptions,
     );
     return _asMap(res.data);
   }
@@ -154,12 +186,16 @@ class FacturacionApi {
     final res = await dio.post(
       '/facturacion/pendientes/idfols',
       data: <String, dynamic>{'idFols': ids},
+      options: _readOptions,
     );
     return FacturacionPendientesPage.fromJson(res.data);
   }
 
   Future<Map<String, dynamic>> validar(String idFol) async {
-    final res = await dio.get('/facturacion/${_folioPath(idFol)}/validar');
+    final res = await dio.get(
+      '/facturacion/${_folioPath(idFol)}/validar',
+      options: _readOptions,
+    );
     return _asMap(res.data);
   }
 
@@ -210,7 +246,10 @@ class FacturacionApi {
   }
 
   Future<Map<String, dynamic>> obtenerArtefactos(String idFol) async {
-    final res = await dio.get('/facturacion/${_folioPath(idFol)}/artifacts');
+    final res = await dio.get(
+      '/facturacion/${_folioPath(idFol)}/artifacts',
+      options: _readOptions,
+    );
     return _asMap(res.data);
   }
 
@@ -219,6 +258,7 @@ class FacturacionApi {
     final res = await dio.post(
       '/facturacion/unificaciones/preview',
       data: <String, dynamic>{'idFols': ids},
+      options: _readOptions,
     );
     return _asMap(res.data);
   }
@@ -253,6 +293,7 @@ class FacturacionApi {
   Future<Map<String, dynamic>> detalleUnificacion(String grupoId) async {
     final res = await dio.get(
       '/facturacion/unificaciones/${_folioPath(grupoId)}',
+      options: _readOptions,
     );
     return _asMap(res.data);
   }

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api_error.dart';
-import '../../../core/auth/auth_controller.dart';
 import 'empresa_creditos_config.dart';
 import 'empresas_providers.dart';
+import '../users/users_providers.dart';
 
 class EmpresaConfiguracionPage extends ConsumerWidget {
   const EmpresaConfiguracionPage({super.key, required this.idempresa});
@@ -11,8 +11,25 @@ class EmpresaConfiguracionPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final admin = ref.watch(authControllerProvider).roleId == 1;
-    if (!admin) {
+    final adminCapability = ref.watch(usersAdminCapabilityProvider);
+    if (adminCapability.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Configuración')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (adminCapability.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Configuración')),
+        body: Center(
+          child: TextButton(
+            onPressed: () => ref.invalidate(usersAdminCapabilityProvider),
+            child: const Text('Reintentar verificación de acceso'),
+          ),
+        ),
+      );
+    }
+    if (adminCapability.valueOrNull != true) {
       return Scaffold(
         appBar: AppBar(title: const Text('Configuración')),
         body: const Center(child: Text('Acceso exclusivo de ADMIN')),

@@ -12,6 +12,7 @@ import 'package:ioe_app/features/masterdata/empresas/empresas_api.dart';
 import 'package:ioe_app/features/masterdata/empresas/empresas_models.dart';
 import 'package:ioe_app/features/masterdata/empresas/empresas_providers.dart';
 import 'package:ioe_app/features/masterdata/empresas/empresas_page.dart';
+import 'package:ioe_app/features/masterdata/users/users_providers.dart';
 
 class _Storage extends Storage {
   @override
@@ -98,12 +99,19 @@ class _Api extends EmpresasApi {
   }
 }
 
-Future<void> _open(WidgetTester tester, _Api api, {int role = 1}) async {
+Future<void> _open(
+  WidgetTester tester,
+  _Api api, {
+  int role = 1,
+  bool canAdminister = true,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
+      key: ValueKey('config-$role-$canAdminister'),
       overrides: [
         storageProvider.overrideWithValue(_Storage()),
         authControllerProvider.overrideWith((ref) => _Auth(ref, role)),
+        usersAdminCapabilityProvider.overrideWith((ref) async => canAdminister),
         empresasApiProvider.overrideWithValue(api),
         empresaProvider(1).overrideWith(
           (ref) async => EmpresaModel.fromJson({
@@ -126,7 +134,10 @@ void main() {
     await _open(tester, _Api());
     await tester.tap(find.byType(SwitchListTile));
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Recargar configuración guardada'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Recargar configuración guardada'),
+      200,
+    );
     await tester.tap(find.text('Recargar configuración guardada'));
     await tester.pumpAndSettle();
     expect(
@@ -144,9 +155,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       ProviderScope(
+        key: const ValueKey('capability-pending'),
         overrides: [
           storageProvider.overrideWithValue(_Storage()),
-          authControllerProvider.overrideWith((ref) => _Auth(ref, 1)),
+          authControllerProvider.overrideWith((ref) => _Auth(ref, 0)),
+          usersAdminCapabilityProvider.overrideWith((ref) async => true),
           empresasListProvider.overrideWith(
             (ref) async => [
               EmpresaModel.fromJson({
@@ -168,8 +181,62 @@ void main() {
   testWidgets('operador no consulta configuración ni muestra controles', (
     tester,
   ) async {
-    await _open(tester, _Api(), role: 4);
+    await _open(tester, _Api(), role: 4, canAdminister: false);
     expect(find.text('Acceso exclusivo de ADMIN'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+  });
+
+  testWidgets('capacidad del servidor, no IDROL, habilita configuración', (
+    tester,
+  ) async {
+    await _open(tester, _Api(), role: 0, canAdminister: false);
+    expect(find.text('Acceso exclusivo de ADMIN'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+
+    await _open(tester, _Api(), role: 1, canAdminister: false);
+    expect(find.text('Acceso exclusivo de ADMIN'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+
+    await _open(tester, _Api(), role: 4, canAdminister: true);
+    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.text('Acceso exclusivo de ADMIN'), findsNothing);
+  });
+
+  testWidgets('capacidad admin pendiente o con error no abre configuración', (
+    tester,
+  ) async {
+    final pending = Completer<bool>();
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('capability-error'),
+        overrides: [
+          storageProvider.overrideWithValue(_Storage()),
+          authControllerProvider.overrideWith((ref) => _Auth(ref, 0)),
+          usersAdminCapabilityProvider.overrideWith((ref) => pending.future),
+          empresasApiProvider.overrideWithValue(_Api()),
+        ],
+        child: const MaterialApp(home: EmpresaConfiguracionPage(idempresa: 1)),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storageProvider.overrideWithValue(_Storage()),
+          authControllerProvider.overrideWith((ref) => _Auth(ref, 1)),
+          usersAdminCapabilityProvider.overrideWith(
+            (ref) async => throw StateError('offline'),
+          ),
+          empresasApiProvider.overrideWithValue(_Api()),
+        ],
+        child: const MaterialApp(home: EmpresaConfiguracionPage(idempresa: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Reintentar verificación de acceso'), findsOneWidget);
     expect(find.byType(SwitchListTile), findsNothing);
   });
 

@@ -119,6 +119,7 @@ class SugeridoOrdenModel {
     required this.estatus,
     required this.sug,
     required this.detalleActivo,
+    this.inventoryChief = false,
     this.fcnp,
     this.fcnc,
     this.alias,
@@ -136,6 +137,7 @@ class SugeridoOrdenModel {
   final String estatus;
   final bool sug;
   final int detalleActivo;
+  final bool inventoryChief;
   final DateTime? fcnp;
   final DateTime? fcnc;
   final String? alias;
@@ -159,6 +161,7 @@ class SugeridoOrdenModel {
       alias: _txtNullable(json['alias']),
       rsoc: _txtNullable(json['rsoc']),
       detalleActivo: _toInt(json['detalleActivo']),
+      inventoryChief: json['inventoryChief'] == true,
       detalle: rawDetalle is List
           ? rawDetalle
                 .map(

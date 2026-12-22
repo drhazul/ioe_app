@@ -1,12 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/dio_provider.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 
 import 'clientes_models.dart';
 import 'clientes_providers.dart';
@@ -54,8 +50,6 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
 
   late Future<void> _loader;
   bool _saving = false;
-  int? _roleId;
-  String? _userSuc;
   String? _rfcEmisor;
   int? _regimenFiscal;
   String? _usoCfdi;
@@ -79,7 +73,9 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
   }
 
   Future<void> _bootstrap() async {
-    await _loadUserContext();
+    final branches = await ref.read(pvClientesSucursalesProvider.future);
+    if (!mounted) return;
+    if (branches.length == 1) _sucSelected = branches.single.suc;
     if (widget.id == null) return;
     final cliente = await ref.read(clientesApiProvider).fetchCliente(widget.id!);
     _apply(cliente);
@@ -97,35 +93,6 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
     _ncelCtrl.text = c.ncel ?? '';
     _aliasCtrl.text = c.optica ?? '';
     _sucSelected = c.suc ?? _sucSelected;
-  }
-
-  Future<void> _loadUserContext() async {
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-    if (token == null || token.isEmpty) return;
-    final payload = _decodeJwt(token);
-    _roleId = _asInt(payload['roleId']);
-    _userSuc = payload['suc'] as String?;
-    if ((_sucSelected ?? '').isEmpty && (_userSuc ?? '').isNotEmpty) {
-      _sucSelected = _userSuc;
-    }
-  }
-
-  Map<String, dynamic> _decodeJwt(String token) {
-    try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
-    } catch (_) {
-      return {};
-    }
-  }
-
-  int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return null;
   }
 
   DropdownMenuItem<T> _menuItem<T>(T value, String label, int index) {
@@ -154,6 +121,13 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
   }
 
   Future<void> _submit() async {
+    final branches = ref.read(pvClientesSucursalesProvider).valueOrNull;
+    if (branches == null || !branches.any((s) => s.suc == _sucSelected)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecciona una sucursal autorizada.')),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     final rfcEmisor = (_rfcEmisor ?? _selectDefault).trim();
     final usoCfdi = (_usoCfdi ?? _selectDefault).trim();
@@ -186,7 +160,7 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
       'DOMI': _domiCtrl.text.trim().isEmpty ? null : _domiCtrl.text.trim(),
       'NCEL': _ncelCtrl.text.trim().isEmpty ? null : _ncelCtrl.text.trim(),
       'OPTICA': _aliasCtrl.text.trim().isEmpty ? null : _aliasCtrl.text.trim().toUpperCase(),
-      'SUC': ((_roleId ?? 0) == 1) ? _sucSelected : _userSuc,
+      'SUC': _sucSelected,
     };
 
     try {
@@ -243,10 +217,15 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
 
   @override
   Widget build(BuildContext context) {
-    final regAsync = ref.watch(datCatRegListProvider);
-    final usoAsync = ref.watch(datCatUsoListProvider);
-    final sucAsync = ref.watch(sucursalesListProvider);
-    final isAdmin = (_roleId ?? 0) == 1;
+    final regAsync = ref.watch(datCatRegListProvider('PV_CAJAS'));
+    final usoAsync = ref.watch(datCatUsoListProvider('PV_CAJAS'));
+    final sucAsync = ref.watch(pvClientesSucursalesProvider);
+    final permissions = ref.watch(pvClientesPermisosProvider);
+    final flags = permissions.valueOrNull;
+    if (permissions.isLoading) return const Center(child: CircularProgressIndicator());
+    if (flags == null || !flags.canRead || !(widget.id == null ? flags.canCreate : flags.canUpdate)) {
+      return const Center(child: Text('Sin permiso para guardar clientes'));
+    }
 
     return FutureBuilder<void>(
       future: _loader,
@@ -274,7 +253,6 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
                   spacing: 16,
                   runSpacing: 12,
                   children: [
-                    if (isAdmin)
                       _LabeledField(
                         label: 'Sucursal (SUC) *',
                         child: sucAsync.when(
@@ -293,7 +271,7 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
                               isExpanded: true,
                               items: items,
                               style: const TextStyle(fontSize: 11),
-                              onChanged: _saving
+                              onChanged: _saving || widget.id != null
                                   ? null
                                   : (v) => setState(() {
                                         _sucSelected = v;
@@ -369,12 +347,8 @@ class _ClienteFormBodyState extends ConsumerState<ClienteFormBody> {
                       label: 'RfcEmisor *',
                       child: sucAsync.when(
                         data: (sucursales) {
-                          final filtered = isAdmin
-                              ? sucursales
-                              : sucursales.where((s) => s.suc == _userSuc).toList();
-
                           final byRfc = <String, String>{};
-                          for (final s in filtered) {
+                          for (final s in sucursales) {
                             final rfc = (s.rfc ?? '').trim();
                             if (rfc.isEmpty) continue;
                             if (byRfc.containsKey(rfc)) continue;

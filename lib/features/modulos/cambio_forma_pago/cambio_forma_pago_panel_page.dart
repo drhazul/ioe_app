@@ -1,13 +1,11 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/app_theme.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/dio_provider.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
+import 'package:ioe_app/features/masterdata/access/access_permission_refresh.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/admin_opv_selector.dart';
 import 'package:ioe_app/features/modulos/punto_venta/cotizaciones/pago/ref_detalle/ref_detalle_models.dart';
@@ -32,12 +30,15 @@ class _CambioFormaPagoPanelPageState
   final TextEditingController _clienSearchCtrl = TextEditingController();
   final TextEditingController _sucCtrl = TextEditingController();
   final TextEditingController _opvCtrl = TextEditingController();
-  int? _roleId;
-  String? _username;
+  bool _isAdmin = false;
+  bool _canUpdate = false;
+  bool _scopeError = false;
+  List<String> _branches = const [];
   String? _userSuc;
   String? _userOpv;
   bool _contextReady = false;
   bool _redirectScheduled = false;
+  int _scopeRequest = 0;
 
   @override
   void initState() {
@@ -56,6 +57,22 @@ class _CambioFormaPagoPanelPageState
 
   @override
   Widget build(BuildContext context) {
+    listenForPermissionReload(
+      ref,
+      cambioFormaPagoCrudProvider,
+      _reloadAfterPermissionChange,
+    );
+    if (_scopeError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Cambio de forma de pago')),
+        body: Center(
+          child: TextButton(
+            onPressed: _refreshAccessContext,
+            child: const Text('Sin acceso o error de conexión. Reintentar'),
+          ),
+        ),
+      );
+    }
     if (!_contextReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -89,10 +106,7 @@ class _CambioFormaPagoPanelPageState
         actions: [
           IconButton(
             tooltip: 'Refrescar',
-            onPressed: () {
-              ref.invalidate(cambioFormaPagoCatalogProvider);
-              ref.invalidate(cambioFormaPagoTodayProvider);
-            },
+            onPressed: _refreshAccessContext,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -132,12 +146,7 @@ class _CambioFormaPagoPanelPageState
                 ..sort((a, b) => a.form.compareTo(b.form));
               return RefreshIndicator(
                 onRefresh: () async {
-                  ref.invalidate(cambioFormaPagoCatalogProvider);
-                  ref.invalidate(cambioFormaPagoTodayProvider);
-                  await Future.wait([
-                    ref.read(cambioFormaPagoCatalogProvider.future),
-                    ref.read(cambioFormaPagoTodayProvider.future),
-                  ]);
+                  await _refreshAccessContext();
                 },
                 child: ListView(
                   padding: const EdgeInsets.all(16),
@@ -174,6 +183,24 @@ class _CambioFormaPagoPanelPageState
                         onOpvChanged: (value) => _onAdminOpvChanged(value),
                         isAdmin: isAdmin,
                       ),
+                    if (!isAdmin && _branches.length > 1)
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(_sucCtrl.text),
+                        initialValue: _sucCtrl.text,
+                        items: [
+                          for (final code in _branches)
+                            DropdownMenuItem(value: code, child: Text(code)),
+                        ],
+                        onChanged: (code) {
+                          if (code == null) return;
+                          setState(() => _sucCtrl.text = code);
+                          _applySearch();
+                        },
+                        decoration: const InputDecoration(
+                          labelText: 'Sucursal',
+                        ),
+                      ),
+                    if (!_canUpdate) const Text('Solo consulta'),
                     if (isAdmin) const SizedBox(height: 10),
                     Card(
                       elevation: 0,
@@ -264,7 +291,7 @@ class _CambioFormaPagoPanelPageState
     final idfol = _idfolSearchCtrl.text.trim();
     final clien = _clienSearchCtrl.text.trim();
     final isAdmin = _isAdmin;
-    final suc = isAdmin ? _sucCtrl.text.trim() : (_userSuc ?? '').trim();
+    final suc = _sucCtrl.text.trim();
     final opv = isAdmin ? _opvCtrl.text.trim() : (_userOpv ?? '').trim();
     ref
         .read(cambioFormaPagoTodayFilterProvider.notifier)
@@ -280,8 +307,8 @@ class _CambioFormaPagoPanelPageState
   void _clearSearch() {
     _idfolSearchCtrl.clear();
     _clienSearchCtrl.clear();
-    _sucCtrl.clear();
-    _opvCtrl.clear();
+    _sucCtrl.text = _isAdmin ? '' : (_userSuc ?? '');
+    _opvCtrl.text = _isAdmin ? '' : (_userOpv ?? '');
     final isAdmin = _isAdmin;
     ref.read(cambioFormaPagoTodayFilterProvider.notifier).state = isAdmin
         ? const CambioFormaPagoTodayFilter()
@@ -308,77 +335,92 @@ class _CambioFormaPagoPanelPageState
   }
 
   Future<void> _loadUserContext() async {
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-    if (token == null || token.isEmpty) {
-      if (!mounted) return;
-      final query = CambioFormaPagoTodayFilter(
-        suc: _sucCtrl.text.trim(),
-        opv: _opvCtrl.text.trim(),
-      );
-      ref.read(cambioFormaPagoTodayFilterProvider.notifier).state = query;
+    final request = ++_scopeRequest;
+    if (mounted && (_contextReady || _scopeError)) {
       setState(() {
-        _contextReady = true;
+        _contextReady = false;
+        _scopeError = false;
+        _canUpdate = false;
+        _branches = const [];
+        _selectedFormByIdf.clear();
       });
+    }
+    try {
+      final scope = await ref.read(cambioFormaPagoApiProvider).fetchAlcance();
+      if (!mounted || request != _scopeRequest) return;
+      final total = scope['accesoTotal'] == true;
+      final branches = List<String>.from(scope['sucursales'] as List);
+      final suc = (scope['suc'] as String).trim();
+      final opv = (scope['opv'] as String).trim();
+      if (opv.isEmpty || (!total && !branches.contains(suc))) {
+        throw StateError('Alcance incompleto');
+      }
+      final currentFilter = ref.read(cambioFormaPagoTodayFilterProvider);
+      final currentSuc = _sucCtrl.text.trim();
+      final selectedSuc = total || branches.contains(currentSuc)
+          ? currentSuc
+          : suc;
+      final selectedOpv = total ? _opvCtrl.text.trim() : opv;
+      setState(() {
+        _isAdmin = total;
+        _branches = branches;
+        _canUpdate = scope['canUpdate'] == true;
+        _userSuc = suc;
+        _sucCtrl.text = selectedSuc;
+        _userOpv = opv;
+        _opvCtrl.text = selectedOpv;
+        _contextReady = true;
+        _scopeError = false;
+      });
+      ref.read(cambioFormaPagoTodayFilterProvider.notifier).state =
+          currentFilter.copyWith(suc: selectedSuc, opv: selectedOpv);
+    } catch (_) {
+      if (mounted && request == _scopeRequest) {
+        setState(() {
+          _contextReady = false;
+          _scopeError = true;
+          _canUpdate = false;
+          _branches = const [];
+          _selectedFormByIdf.clear();
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshAccessContext() async {
+    ref.invalidate(cambioFormaPagoCrudProvider);
+    try {
+      await ref.read(cambioFormaPagoCrudProvider.future);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudieron actualizar permisos.')),
+        );
+      }
       return;
     }
 
-    final payload = _decodeJwt(token);
-    if (!mounted) return;
-
-    final roleId = _asInt(payload['roleId']) ?? 0;
-    final username = (payload['username'] ?? payload['USERNAME'] ?? '')
-        .toString()
-        .trim();
-    final suc = (payload['suc'] ?? payload['SUC'] ?? '').toString().trim();
-    final opv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-        .toString()
-        .trim();
-    final isAdmin = roleId == 1 || username.toUpperCase() == 'ADMIN';
-    final query = CambioFormaPagoTodayFilter(suc: suc, opv: isAdmin ? '' : opv);
-
-    ref.read(cambioFormaPagoTodayFilterProvider.notifier).state = query;
-    setState(() {
-      _roleId = roleId;
-      _username = username;
-      _userSuc = suc;
-      _userOpv = opv;
-      if (isAdmin) {
-        if (suc.isNotEmpty) {
-          _sucCtrl.text = suc;
-        }
-        _opvCtrl.clear();
-      } else {
-        if (suc.isNotEmpty) _sucCtrl.text = suc;
-        if (opv.isNotEmpty) _opvCtrl.text = opv;
-      }
-      _contextReady = true;
-    });
+    await _reloadDataAfterPermissionChange();
   }
 
-  Map<String, dynamic> _decodeJwt(String token) {
+  Future<void> _reloadDataAfterPermissionChange() async {
+    await _loadUserContext();
+    if (!mounted || !_contextReady) return;
+
+    ref.invalidate(cambioFormaPagoCatalogProvider);
+    ref.invalidate(cambioFormaPagoTodayProvider);
+    ref.invalidate(cambioOperadoresProvider);
     try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
-      );
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
+      await Future.wait([
+        ref.read(cambioFormaPagoCatalogProvider.future),
+        ref.read(cambioFormaPagoTodayProvider.future),
+      ]);
     } catch (_) {
-      return {};
+      // The watched providers render their own error states.
     }
   }
 
-  int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
-  }
-
-  bool get _isAdmin {
-    if ((_roleId ?? 0) == 1) return true;
-    return (_username ?? '').trim().toUpperCase() == 'ADMIN';
-  }
+  void _reloadAfterPermissionChange() => _reloadDataAfterPermissionChange();
 
   Widget _buildTable({
     required List<CambioFormaPagoItem> rows,
@@ -488,6 +530,7 @@ class _CambioFormaPagoPanelPageState
               ? normalizedCurrent
               : null);
     final canApply =
+        _canUpdate &&
         hasIdf &&
         !saving &&
         value != null &&
@@ -550,7 +593,7 @@ class _CambioFormaPagoPanelPageState
                               ),
                             )
                             .toList(growable: false),
-                        onChanged: saving
+                        onChanged: !_canUpdate || saving
                             ? null
                             : !hasIdf
                             ? null
@@ -818,7 +861,7 @@ class _CambioFormaPagoPanelPageState
       return null;
     }
 
-    final sucursales = await ref.read(sucursalesListProvider.future);
+    final sucursales = await ref.read(sucursalesForFrontProvider('PV_CAJAS').future);
     final sucFound = sucursales.where((s) => s.suc.trim() == suc).toList();
     final rfcEmisor = sucFound.isEmpty ? '' : (sucFound.first.rfc ?? '').trim();
     if (!mounted) return null;
@@ -951,7 +994,7 @@ class _AdminScopeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucAsync = ref.watch(sucursalesListProvider);
+    final sucAsync = ref.watch(sucursalesForFrontProvider('PV_CAJAS'));
     final selectedSuc = sucCtrl.text.trim().toUpperCase();
     return Card(
       elevation: 0,
@@ -1007,6 +1050,7 @@ class _AdminScopeCard extends ConsumerWidget {
               ),
             ),
             AdminOpvSelector(
+              operadores: ref.watch(cambioOperadoresProvider),
               suc: sucCtrl.text,
               selectedOpv: opvCtrl.text.trim(),
               onOpvChanged: onOpvChanged,

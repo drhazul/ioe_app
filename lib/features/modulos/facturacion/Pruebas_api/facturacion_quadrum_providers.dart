@@ -1,7 +1,46 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:ioe_app/features/modulos/facturacion/Pruebas_api/facturacion_quadrum_api.dart';
+
+const cfdiQuadrumCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_QUADRUM',
+  backendCode: 'cfdi',
+);
+
+const cfdiCorreoCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_QUADRUM',
+  backendCode: 'cfdi_correo',
+);
+
+const facturacionViewCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_VIEW',
+  backendCode: 'facturacion',
+);
+
+// Algunas acciones disponibles en QUADRUM reutilizan endpoints generales de
+// Facturación. Mantener sus permisos separados de cfdi: esas rutas conservan
+// contrato y alcance propios de FACTURA.
+const facturacionSharedCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA',
+  backendCode: 'facturacion',
+);
+
+final cfdiQuadrumCrudPermissionProvider = effectiveFrontCrudPermissionProvider(
+  cfdiQuadrumCrudQuery,
+);
+
+final cfdiCorreoCrudPermissionProvider = effectiveFrontCrudPermissionProvider(
+  cfdiCorreoCrudQuery,
+);
+
+final facturacionViewCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(facturacionViewCrudQuery);
+
+final facturacionSharedCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(facturacionSharedCrudQuery);
 
 final facturacionApiProvider = Provider<FacturacionApi>(
   (ref) => FacturacionApi(ref.read(dioProvider)),
@@ -22,6 +61,11 @@ final facturasPendientesProvider = FutureProvider<FacturacionPendientesPage>((
       pageSize: 150,
       totalPages: 0,
     );
+  }
+
+  final permission = await ref.watch(cfdiQuadrumCrudPermissionProvider.future);
+  if (!permission.canRead) {
+    return const FacturacionPendientesPage(data: [], total: 0, page: 1, pageSize: 150, totalPages: 0);
   }
 
   final selectionFilter = ref.watch(facturacionIdFolSelectionFilterProvider);

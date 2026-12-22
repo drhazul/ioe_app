@@ -1,5 +1,7 @@
 # Punto de venta (front)
 
+Retiro parcial usa PV_CAJAS → retiros. Consulta y catálogo requieren R, alta R+C, edición de detalles, efectivo, cancelación y finalización R+U, quitar detalle R+D. La API valida la sede del operador frente al alcance efectivo y conserva OPV en los procedimientos. DAT_RET_CTR_SVR no almacena SUC, por lo que no certifica la sede histórica del retiro. Las 15 rutas de tablas datretctrsvr, datretdetsvr y datretdetefecsvr exigen ACCESO_TOTAL explícito. En desarrollo los grupos 2003, 4003 y 6003 tienen D en las once relaciones de PV_CAJAS, incluidas las formas de pago. Se conservan las restricciones operativas y la consulta contextual de artículos.
+
 > C01 retirado de master productivo el 2026-11-05; desarrollo preservado en feature/lealtad-c01-preservado-20261105. Fechas comerciales se presentan sin convertir zona del dispositivo.
 
 - C01 (2026-10-23): acción de panel **Consultar lealtad** y botón **Volver a consultar** usan folio persistido; no generan otra cotización. Error seguro `LEALTAD_*` conserva estado desconocido. Recepción C01 acotada a 45 s. FCN se convierte a hora local antes de extraer día/mes/año; no hay reparación SQL.
@@ -39,6 +41,7 @@ Enlaces relacionados:
 - `lib/features/modulos/punto_venta/promociones/promociones_api.dart`
 - `lib/features/modulos/punto_venta/promociones/promociones_models.dart`
 - `lib/features/modulos/punto_venta/promociones/promociones_providers.dart`
+- Estado Ola99 (2026-12-19): `PromocionesPage` exige R de `effectiveFrontCrudPermissionProvider(PV_PROMO_GES, promociones)` antes de cargar providers. C habilita crear; U editar/ordenar; D inactivar; configuración requiere C+U. El borrado físico también requiere `AuthState.isAdmin`; API mantiene autoridad final.
 - Integración en navegación:
 - `lib/core/router.dart` expone ruta principal `/promociones` y redirect desde `/punto-venta/promociones`.
 - `lib/features/home/home_page.dart` mapea `PV_PROMO_GES` hacia `/promociones`.
@@ -139,7 +142,7 @@ Enlaces relacionados:
 - en detalle/adeudos, cada renglón incluye botón `Ver registros` para abrir un popup tabular (listado por columnas) con todos los movimientos de `DAT_CTRL_CTAS` del `IDFOL` seleccionado.
 - en detalle/adeudos (2026-05-06), los botones `Ver registros` y `Asignar referencia` se muestran en una sola línea para prevenir traslape visual.
 - en pago, la vista usa dos contenedores (resumen y formas); el botón `Agregar` está dentro de `Formas de pago` y abre modal emergente para capturar `Forma/Importe/Autorización`.
-- el modal de formas PS usa catálogo dinámico `DAT_FORM` (`GET /dat-form`) y la regla de referencia igual a cotizaciones (`TARJETA/TARJETA CREDITO/CHEQUE/TRANSFERENCIA/DEPOSITO 3RO`).
+- el modal de formas PS usa catálogo dinámico `DAT_FORM` (`GET /dat-form/consulta/PV_CAJAS`, con R contextual) y la regla de referencia igual a cotizaciones (`TARJETA/TARJETA CREDITO/CHEQUE/TRANSFERENCIA/DEPOSITO 3RO`).
 - en pago, el dropdown del modal no muestra `CREDITO` ni `DEUDOR`.
 - en pago, para formas no `EFECTIVO`, `Autorización/referencia` no es editable y se captura reutilizando `ref_detalle_page.dart` (`Generar/Asignar referencia`).
 - en pago, una forma distinta de `EFECTIVO` no puede superar el restante por pagar (`total - pagado`), validado en modal y nuevamente antes de enviar al API.
@@ -241,7 +244,7 @@ Enlaces relacionados:
 - Detalle cotización UX (2026-03-10): en el bloque superior se agregó captura rápida por `UPC` (EAN13); la UI sanitiza a dígitos, toma los primeros 12 y busca coincidencia exacta por `SUC` en `DAT_ART` para insertar directo al ticket con `CTD=1` y `PVTA` del artículo.
 - Detalle cotización UX (2026-03-10): en la grilla DAT_ART el botón `Agregar` se movió al inicio del renglón.
 - Detalle cotización UX (2026-03-10): la columna `DES` en consulta DAT_ART y en detalle de ticket usa texto seleccionable con tooltip para visualizar/copiar la descripción completa.
-- Detalle cotización DAT_ART (2026-03-12): el módulo `detalle_cot` consulta artículos con `GET /datart?suc=<SUC>&sucExact=true&bloqNe=-1`; backend aplica `SUC=@SUC` y visibilidad `BLOQ IS NULL OR BLOQ<>-1` (compatibilidad con registros legacy `BLOQ=NULL`).
+- Detalle cotización DAT_ART (2026-03-12; contexto CRUD actualizado Ola261): `detalle_cot` consulta artículos con `GET /datart/consulta/PV_CAJAS?suc=<SUC>&sucExact=true&bloqNe=-1`; backend aplica `SUC=@SUC` y visibilidad `BLOQ IS NULL OR BLOQ<>-1` (compatibilidad con registros legacy `BLOQ=NULL`).
 - Compatibilidad frontend (2026-03-12): si la respuesta con `bloqNe=-1` llega vacía (backend sin ajuste para `BLOQ=NULL`), la app reintenta sin `bloqNe` y aplica filtro local `BLOQ != -1`.
 
 ## Flujo de cierre de cotizacion (PV)
@@ -262,8 +265,10 @@ Enlaces relacionados:
 - `POST /pv/cotizaciones/:idfol/cierre/preview`
 - `GET /pv/cotizaciones/:idfol/cierre/print-preview`
 - `POST /pv/cotizaciones/:idfol/cierre`
-- `GET /dat-form` (dropdown de formas de pago basado en tabla; por defecto solo activas)
-- `GET /dat-form/:idform`, `POST /dat-form`, `PATCH /dat-form/:idform`, `DELETE /dat-form/:idform` (mantenimiento maestro de `DAT_FORM`)
+- `GET /dat-form/consulta/PV_CAJAS` (dropdowns PS/cotizaciones; por defecto solo activas y requiere R efectivo de `PV_CAJAS`)
+- `GET /dat-form/consulta/PV_CAJAS` (dropdowns PS/cotizaciones; lectura contextual con R)
+- `GET /dat-form` y `GET /dat-form/:idform` (lecturas legacy conservadas)
+- `/dat-form/admin*` (mantenimiento maestro; Admin o ACCESO_TOTAL más R/C/U/D por operación de `ADMIN_DAT_FORM/dat-form`; escrituras legacy exigen lo mismo)
 - `GET /pv/refdetalle?idfol=:idfol&tipo=:tipo`
 - `POST /pv/refdetalle/crear`
 - `POST /pv/refdetalle/asignar`
@@ -275,7 +280,7 @@ Enlaces relacionados:
 - Si el SP no existe en SQL Server, la API devuelve `409` y se debe ejecutar `ioe-api/sql/sp_pv_cotizacion_cerrar_create.sql`.
 - Si el SP rechaza el cierre por validacion de negocio, la API devuelve `400/409` con mensaje legible (ya no `500` por abortos de transaccion).
 - Reglas UI de formas de pago:
-- El dropdown de formas en pago usa `GET /dat-form` (tabla `DAT_FORM`) y respeta `ESTADO` para visibilidad.
+- Los dropdowns de PS/cotizaciones usan `GET /dat-form/consulta/PV_CAJAS` (tabla `DAT_FORM`) y respetan `ESTADO` para visibilidad.
 - En cierre `CA`, el selector del modal lista `EFECTIVO` y `CREDITO`.
 - `CREDITO` y `DEUDOR` no se pueden combinar con otras formas de pago en el mismo cierre.
 - `Autorizacion / referencia` y el boton `Generar/Asignar referencia` solo aplican para `TARJETA`, `TARJETA CREDITO`, `CHEQUE`, `TRANSFERENCIA` y `DEPOSITO 3RO`.
@@ -283,7 +288,7 @@ Enlaces relacionados:
 - El importe acepta formato canónico (`4537.92`) o agrupación válida con coma de miles y punto decimal (`4,537.92`); la app normaliza antes de seleccionar referencia y guardar, rechaza agrupación incorrecta y admite hasta dos decimales.
 - Si existen referencias en `CAPTURADO` o `PROCESADO` que no se usan en el payload final, backend rechaza el cierre hasta eliminarlas.
 - Mantenimiento maestro de formas:
-- ruta listado: `/masterdata/dat-form`
+- ruta listado: `/masterdata/dat-form` (lectura legacy; acciones administrativas usan `/dat-form/admin*`)
 - rutas formulario: `/masterdata/dat-form/new` y `/masterdata/dat-form/:id`
 - archivos: `lib/features/masterdata/dat_form/dat_form_page.dart`, `dat_form_form_page.dart`, `dat_form_providers.dart`, `dat_form_api.dart`, `dat_form_models.dart`.
 - Para `CREDITO`/`DEUDOR`, backend guarda la forma en `PV_CTR_FOL_FORM_SVR` (fallback `PV_CTR_FOL_FORM`) con `IMPP` positivo y `AUT=IDFOL`.
@@ -425,7 +430,7 @@ Enlaces relacionados:
 - Modal unificado con T_BENEFICIO, PRC_DESC/IMP_DESC, sucursales (todas o seleccion multiple), cliente por sucursal unica, DEPA multiple y seleccion opcional de ART/UPC excluyentes.
 - Integrado con endpoints /promociones/catalogos/* y /promociones/:idProm/configuracion.
 - Filtros del listado: estado, sucursal (DAT_SUC), tipo de promocion (T_PROM) y texto libre.
-- Compatibilidad backend (2026-05-26): al guardar configuración (`PUT /promociones/:idProm/configuracion`), backend tolera JWT legacy (`idusuario/userid`) y si falta `sub/idUsuario` resuelve `IDUSUARIO` por `username`; además reconoce admin por `roleId/IDROL/idRol` (default `0,1`). El frontend no cambia payload.
+- Compatibilidad JWT histórica (2026-05-26): al guardar configuración (`PUT /promociones/:idProm/configuracion`), backend tolera claims legacy (`idusuario/userid`) y puede resolver `IDUSUARIO` por `username`. Estado Ola99: CRUD no se concede por rol o nombre; acceso total y sucursal se resuelven con asignaciones Front/`USR_MOD_SUC` en la API. El frontend no cambia payload.
 - UX y validaciones (2026-05-26): formularios de promociones muestran mensajes de campos obligatorios y validaciones contextuales por tipo de beneficio, corrigiendo envíos con campos nulos sin retroalimentación.
 - Cliente en configuración (2026-05-26): se reemplaza dropdown por modal con buscador y selección única; se muestran clientes de la sucursal seleccionada y se evita crash por duplicados en valores de dropdown.
 - Catálogo clientes (2026-05-26): backend entrega clientes por sucursal desde `FACT_CLIENT_SHP` usando filtro `ESTATUS=0` y `IDC` como `CLIENTE`; frontend consume lista completa y deduplica por `CLIENTE`.

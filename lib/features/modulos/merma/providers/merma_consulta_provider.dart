@@ -47,6 +47,9 @@ final mermaConsultaProvider = FutureProvider.autoDispose
       ref,
       filters,
     ) async {
+      await requireMermaAccess(
+        ref.watch(mermaConsultaCrudPermissionProvider.future),
+      );
       final repo = ref.read(mermaRepositoryProvider);
       return repo.fetchConsulta(
         page: filters.page,

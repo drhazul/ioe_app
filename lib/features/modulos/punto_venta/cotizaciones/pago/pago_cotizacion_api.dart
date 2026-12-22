@@ -80,7 +80,7 @@ class PagoCotizacionApi {
     bool includeInactive = false,
   }) async {
     final res = await dio.get(
-      '/dat-form',
+      '/dat-form/consulta/PV_CAJAS',
       queryParameters: {if (includeInactive) 'includeInactive': 'true'},
     );
     final data = res.data;

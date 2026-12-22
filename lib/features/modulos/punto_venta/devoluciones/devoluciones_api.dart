@@ -1,3 +1,4 @@
+import '../../operador_caja.dart';
 import 'package:dio/dio.dart';
 
 import 'devoluciones_models.dart';
@@ -6,6 +7,18 @@ class DevolucionesApi {
   DevolucionesApi(this.dio);
 
   final Dio dio;
+
+  Future<Map<String, dynamic>> fetchAlcance() async {
+    final res = await dio.get('/pv/devoluciones/alcance');
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Future<List<OperadorCaja>> fetchOperadores() async {
+    final res = await dio.get('/pv/devoluciones/operadores');
+    return ((res.data as Map)['items'] as List)
+        .map((row) => OperadorCaja.fromJson(Map<String, dynamic>.from(row as Map)))
+        .toList();
+  }
 
   Future<List<DevolucionPanelItem>> fetchPanel({
     String? suc,

@@ -65,10 +65,15 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
+    Future.microtask(() async {
+      if (!mounted) return;
+      final canUpdate = await ref.read(cotizacionPuedeActualizarProvider.future)
+          .catchError((_) => false);
+      if (!mounted) return;
       ref
           .read(pagoCotizacionControllerProvider(widget.idfol).notifier)
           .initialize(
+            canUpdate: canUpdate,
             tipotran: widget.initialTipoTran,
             rqfac: widget.initialRqfac,
           );
@@ -77,6 +82,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canUpdate = ref.watch(cotizacionPuedeActualizarProvider).valueOrNull == true;
     final state = ref.watch(pagoCotizacionControllerProvider(widget.idfol));
     final notifier = ref.read(
       pagoCotizacionControllerProvider(widget.idfol).notifier,
@@ -93,7 +99,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
     final sumPagos = state.sumPagos;
     final canAddForma =
         state.totalsReady &&
-        !isEstadoPagado &&
+        canUpdate && !isEstadoPagado &&
         !state.submitting &&
         total > 0 &&
         (sumPagos + 0.0001) < total;
@@ -101,14 +107,14 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
     final cambio = _round2(sumPagos > total ? sumPagos - total : 0.0);
     final canFinalize =
         state.totalsReady &&
-        !isEstadoPagado &&
+        canUpdate && !isEstadoPagado &&
         !state.submitting &&
         ((total <= 0 && state.formas.isEmpty) ||
             (state.formas.isNotEmpty && total > 0 && sumPagos >= total));
     final canChangeTipoCierre =
-        !isEstadoPagado && !state.submitting && state.formas.isEmpty;
+        canUpdate && !isEstadoPagado && !state.submitting && state.formas.isEmpty;
     final canChangeRqfac =
-        !isEstadoPagado &&
+        canUpdate && !isEstadoPagado &&
         !state.submitting &&
         state.formas.isEmpty &&
         state.tipotran != 'CA';
@@ -182,7 +188,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
                             children: [
                               IconButton(
                                 tooltip: 'Editar',
-                                onPressed: state.submitting || isEstadoPagado
+                                onPressed: !canUpdate || state.submitting || isEstadoPagado
                                     ? null
                                     : () => _editForma(
                                         context,
@@ -194,7 +200,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
                               ),
                               IconButton(
                                 tooltip: 'Eliminar',
-                                onPressed: state.submitting || isEstadoPagado
+                                onPressed: !canUpdate || state.submitting || isEstadoPagado
                                     ? null
                                     : () => notifier.removeForma(item.id),
                                 icon: const Icon(Icons.delete_outline),
@@ -475,7 +481,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
   ) async {
     final estado = (state.context?.esta ?? '').trim().toUpperCase();
     final mb51Listo = _isEstadoMb51Proces(estado);
-    if (mb51Listo) {
+    if (mb51Listo || ref.read(cotizacionPuedeActualizarProvider).valueOrNull != true) {
       final currentIdfol = state.visibleIdfol;
       ref.invalidate(cotizacionProvider(widget.idfol));
       if (currentIdfol != widget.idfol) {
@@ -1542,7 +1548,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
     );
     final impt = _round2(refSinUsar.impt > 0 ? refSinUsar.impt : faltante);
     try {
-      final sucursales = await ref.read(sucursalesListProvider.future);
+      final sucursales = await ref.read(sucursalesForFrontProvider('PV_CAJAS').future);
       final sucFound = sucursales.where((s) => s.suc.trim() == suc).toList();
       final rfcEmisor = sucFound.isEmpty
           ? ''
@@ -1759,7 +1765,7 @@ class _PagoCotizacionPageState extends ConsumerState<PagoCotizacionPage> {
     }
 
     final suc = contextInfo.suc.trim();
-    final sucursales = await ref.read(sucursalesListProvider.future);
+    final sucursales = await ref.read(sucursalesForFrontProvider('PV_CAJAS').future);
     final sucFound = sucursales.where((s) => s.suc.trim() == suc).toList();
     final rfcEmisor = sucFound.isEmpty ? '' : (sucFound.first.rfc ?? '').trim();
     if (!context.mounted) return null;

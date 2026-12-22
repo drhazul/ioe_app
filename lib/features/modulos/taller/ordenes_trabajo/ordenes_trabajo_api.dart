@@ -129,6 +129,46 @@ class OrdenesTrabajoApi {
     );
   }
 
+  Future<OrdenTrabajoDetalleResponse> fetchReportDetail(String iord) async {
+    final res = await dio.get(
+      '/ordenes-trabajo/reportes/${Uri.encodeComponent(iord)}/detalle',
+    );
+    return OrdenTrabajoDetalleResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
+  }
+
+  Future<OrdenTrabajoDetalleResponse> fetchEntregadasDetail(String iord) async {
+    final res = await dio.get(
+      '/ordenes-trabajo/entregadas/${Uri.encodeComponent(iord)}/detalle',
+    );
+    return OrdenTrabajoDetalleResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
+  }
+
+  Future<OrdenTrabajoDetalleResponse> fetchConsultaEstadoDetail(
+    String iord,
+  ) async {
+    final res = await dio.get(
+      '/ordenes-trabajo/estado/${Uri.encodeComponent(iord)}/detalle',
+    );
+    return OrdenTrabajoDetalleResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
+  }
+
+  Future<OrdenTrabajoDetalleResponse> fetchOrdenesVencerDetail(
+    String iord,
+  ) async {
+    final res = await dio.get(
+      '/ordenes-trabajo/vencer/${Uri.encodeComponent(iord)}/detalle',
+    );
+    return OrdenTrabajoDetalleResponse.fromJson(
+      Map<String, dynamic>.from(res.data as Map),
+    );
+  }
+
   Future<OrdenTrabajoCambioMermaContext> fetchCambioMermaContext(
     String iord, {
     required int tipo,
@@ -379,12 +419,20 @@ class OrdenesTrabajoApi {
   }
 
   Future<List<OrdenTrabajoColaboradorOption>> fetchAsignarColaboradores(
-    String suc,
-  ) async {
+    String suc, {
+    bool paraAsignacion = false,
+    OrdenesTrabajoColaboradoresContext context =
+        OrdenesTrabajoColaboradoresContext.operativo,
+  }) async {
     final cleanSuc = suc.trim();
     final res = await dio.get(
-      '/ordenes-trabajo/asignar/colaboradores',
-      queryParameters: {'suc': cleanSuc},
+      paraAsignacion
+          ? '/ordenes-trabajo/asignar/colaboradores-operacion'
+          : '/ordenes-trabajo/asignar/colaboradores',
+      queryParameters: {
+        'suc': cleanSuc,
+        if (!paraAsignacion) 'context': context.apiValue,
+      },
     );
     final map = Map<String, dynamic>.from(res.data as Map);
     final rawItems = (map['items'] as List?) ?? const [];
@@ -399,8 +447,14 @@ class OrdenesTrabajoApi {
         .toList(growable: false);
   }
 
-  Future<List<OrdenTrabajoSucursalOption>> fetchSucursales() async {
-    final res = await dio.get('/dat-suc');
+  Future<List<OrdenTrabajoSucursalOption>> fetchSucursales({
+    required String frontCode,
+  }) async {
+    final code = frontCode.trim();
+    if (code.isEmpty) throw ArgumentError.value(frontCode, 'frontCode');
+    final res = await dio.get(
+      '/dat-suc/consulta/${Uri.encodeComponent(code)}',
+    );
     final rawItems = (res.data as List?) ?? const [];
     return rawItems
         .whereType<Map>()

@@ -130,29 +130,6 @@ class AccessApi {
         .toList();
   }
 
-  Future<List<BackendGroupPerm>> fetchBackendPerms(int roleId) async {
-    final res = await dio.get('/access/roles/$roleId/permisos-backend');
-    return _unwrapList(res)
-        .map(
-          (e) => BackendGroupPerm.fromJson(Map<String, dynamic>.from(e as Map)),
-        )
-        .toList();
-  }
-
-  Future<void> setBackendPerm(int roleId, BackendGroupPerm perm) async {
-    await dio.post(
-      '/access/roles/$roleId/permisos-backend',
-      data: {
-        'idGrupModulo': perm.idGrupModulo,
-        'canRead': perm.canRead,
-        'canCreate': perm.canCreate,
-        'canUpdate': perm.canUpdate,
-        'canDelete': perm.canDelete,
-        'activo': perm.activo,
-      },
-    );
-  }
-
   Future<List<AccessModuloFront>> fetchFrontModulos({
     bool includeInactives = false,
   }) async {
@@ -241,10 +218,65 @@ class AccessApi {
         .toList();
   }
 
-  Future<void> setFrontGroupModules(int groupId, List<int> ids) async {
+  Future<void> setFrontGroupModules(
+    int groupId,
+    List<int> ids,
+    List<int> expectedIds,
+  ) async {
     await dio.post(
       '/access/grupos-front/$groupId/mods',
-      data: {'idModFront': ids},
+      data: {'idModFront': ids, 'expectedIdModFront': expectedIds},
+    );
+  }
+
+  Future<List<FrontCrudPermission>> fetchFrontCrudPermissions(
+    int groupId,
+  ) async {
+    final res = await dio.get('/access/grupos-front/$groupId/permisos-crud');
+    return _unwrapList(res)
+        .map(
+          (e) =>
+              FrontCrudPermission.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> fetchFrontCrudCandidates(
+    int groupId,
+  ) async {
+    final res = await dio.get('/access/grupos-front/$groupId/relaciones-crud-candidatas');
+    return _unwrapList(res).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<void> setSingleFrontCrudPermissions(
+    int groupId,
+    int frontId,
+    FrontCrudPermission permission,
+    List<FrontCrudPermission> expectedPermissions,
+    {bool preserveInactiveMaximum = false}
+  ) async {
+    await dio.put('/access/grupos-front/$groupId/permisos-crud-front', data: {
+      'idModFront': frontId,
+      'canRead': permission.canRead,
+      'canCreate': permission.canCreate,
+      'canUpdate': permission.canUpdate,
+      'canDelete': permission.canDelete,
+      'activo': permission.activo,
+      'preserveInactiveMaximum': preserveInactiveMaximum,
+      'expectedPermisos': expectedPermissions.map((e) => e.toApiJson()).toList(),
+    });
+  }
+
+  Future<EffectiveFrontCrudPermission> fetchMyCrudPermissions(
+    EffectiveFrontCrudQuery query,
+  ) async {
+    final res = await dio.get(
+      '/access/me/permisos-crud',
+      queryParameters: {'front': query.frontCode, 'backend': query.backendCode},
+    );
+    final envelope = Map<String, dynamic>.from(res.data as Map);
+    return EffectiveFrontCrudPermission.fromJson(
+      Map<String, dynamic>.from(envelope['data'] as Map),
     );
   }
 

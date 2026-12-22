@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:ioe_app/features/masterdata/users/users_models.dart';
-import 'package:ioe_app/features/masterdata/users/users_providers.dart';
+import '../operador_caja.dart';
 
-class AdminOpvSelector extends ConsumerWidget {
+class AdminOpvSelector extends StatelessWidget {
   const AdminOpvSelector({
     super.key,
     required this.suc,
     required this.selectedOpv,
     required this.onOpvChanged,
+    required this.operadores,
     this.label = 'Usuario (OPV / Supervisor)',
   });
 
@@ -17,14 +17,14 @@ class AdminOpvSelector extends ConsumerWidget {
   final String selectedOpv;
   final ValueChanged<String?> onOpvChanged;
   final String label;
+  final AsyncValue<List<OperadorCaja>> operadores;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final normalizedSuc = suc.trim().toUpperCase();
-    final usersAsync = ref.watch(usersListProvider);
     return SizedBox(
       width: 220,
-      child: usersAsync.when(
+      child: operadores.when(
         data: (users) {
           final filtered = _filterUsers(users, normalizedSuc);
           final selectedValue = filtered.any((user) => user.username == selectedOpv)
@@ -91,7 +91,7 @@ class AdminOpvSelector extends ConsumerWidget {
     );
   }
 
-  List<UserModel> _filterUsers(List<UserModel> users, String suc) {
+  List<OperadorCaja> _filterUsers(List<OperadorCaja> users, String suc) {
     final normalizedSuc = suc.trim().toUpperCase();
     return users
         .where((user) {
@@ -111,7 +111,7 @@ class AdminOpvSelector extends ConsumerWidget {
     return keywords.any((keyword) => value.contains(keyword));
   }
 
-  String _buildLabel(UserModel user) {
+  String _buildLabel(OperadorCaja user) {
     final roleLabel = (user.rolNombre ?? user.rolCodigo ?? '').trim();
     final displayName = user.displayName;
     if (roleLabel.isEmpty) {

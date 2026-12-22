@@ -2,16 +2,12 @@ class ConfiguracionMaestraModel {
   const ConfiguracionMaestraModel({
     required this.nombreEmpresa,
     required this.nitEmpresa,
-    required this.gpsObligatorio,
-    required this.livenessObligatorio,
     required this.departamentos,
     required this.cargos,
   });
 
   final String nombreEmpresa;
   final String nitEmpresa;
-  final bool gpsObligatorio;
-  final bool livenessObligatorio;
   final List<String> departamentos;
   final List<String> cargos;
 
@@ -19,8 +15,6 @@ class ConfiguracionMaestraModel {
     return const ConfiguracionMaestraModel(
       nombreEmpresa: '',
       nitEmpresa: '',
-      gpsObligatorio: false,
-      livenessObligatorio: false,
       departamentos: <String>[],
       cargos: <String>[],
     );
@@ -29,16 +23,12 @@ class ConfiguracionMaestraModel {
   ConfiguracionMaestraModel copyWith({
     String? nombreEmpresa,
     String? nitEmpresa,
-    bool? gpsObligatorio,
-    bool? livenessObligatorio,
     List<String>? departamentos,
     List<String>? cargos,
   }) {
     return ConfiguracionMaestraModel(
       nombreEmpresa: nombreEmpresa ?? this.nombreEmpresa,
       nitEmpresa: nitEmpresa ?? this.nitEmpresa,
-      gpsObligatorio: gpsObligatorio ?? this.gpsObligatorio,
-      livenessObligatorio: livenessObligatorio ?? this.livenessObligatorio,
       departamentos: departamentos ?? this.departamentos,
       cargos: cargos ?? this.cargos,
     );
@@ -60,14 +50,6 @@ class ConfiguracionMaestraModel {
           _asString(reglas['nit_empresa']) ??
           _asString(reglas['nit']) ??
           '',
-      gpsObligatorio:
-          _asBool(reglas['gpsObligatorio']) ??
-          _asBool(reglas['gps_obligatorio']) ??
-          false,
-      livenessObligatorio:
-          _asBool(reglas['livenessObligatorio']) ??
-          _asBool(reglas['liveness_obligatorio']) ??
-          false,
       departamentos: _normalizeCatalogList(departamentosRaw),
       cargos: _normalizeCatalogList(cargosRaw),
     );
@@ -78,8 +60,6 @@ class ConfiguracionMaestraModel {
       'reglasNegocio': {
         'nombreEmpresa': nombreEmpresa.trim(),
         'nitEmpresa': nitEmpresa.trim(),
-        'gpsObligatorio': gpsObligatorio,
-        'livenessObligatorio': livenessObligatorio,
       },
       'departamentos': departamentos
           .map((item) => item.trim())
@@ -135,18 +115,4 @@ class ConfiguracionMaestraModel {
     return text.isEmpty ? null : text;
   }
 
-  static bool? _asBool(dynamic value) {
-    if (value is bool) return value;
-    if (value is num) return value != 0;
-    if (value is String) {
-      final normalized = value.trim().toLowerCase();
-      if (normalized == '1' || normalized == 'true' || normalized == 'si') {
-        return true;
-      }
-      if (normalized == '0' || normalized == 'false' || normalized == 'no') {
-        return false;
-      }
-    }
-    return null;
-  }
 }

@@ -82,12 +82,21 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      ref.read(authControllerProvider.notifier).registerUserActivity();
+    }
+    return false;
   }
 
   @override
@@ -185,25 +194,16 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       ),
     );
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent) {
-          authController.registerUserActivity();
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => authController.registerUserActivity(),
-        onPointerHover: (_) => authController.registerUserActivity(),
-        onPointerSignal: (_) => authController.registerUserActivity(),
-        child: MaterialApp.router(
-          title: 'IOE',
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: theme,
-        ),
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => authController.registerUserActivity(),
+      onPointerHover: (_) => authController.registerUserActivity(),
+      onPointerSignal: (_) => authController.registerUserActivity(),
+      child: MaterialApp.router(
+        title: 'IOE',
+        debugShowCheckedModeBanner: false,
+        routerConfig: router,
+        theme: theme,
       ),
     );
   }

@@ -40,8 +40,11 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
 
   @override
   Widget build(BuildContext context) {
+    final crud = ref.watch(mermaAuditoriaCrudPermissionProvider).valueOrNull;
+    final canAudit = crud?.canUpdate == true;
     final sucursales =
-        ref.watch(mermaSucursalesProvider).valueOrNull ?? const <String>[];
+        ref.watch(mermaSucursalesProvider('auditoria')).valueOrNull ??
+        const <String>[];
     final asyncRows = _hasAppliedFilters
         ? ref.watch(mermaAuditoriaPendientesProvider(_filters))
         : null;
@@ -51,7 +54,8 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
       body: !_hasAppliedFilters
           ? _buildInitialBody(sucursales)
           : asyncRows!.when(
-              data: (data) => _buildResultBody(sucursales, data.items),
+              data: (data) =>
+                  _buildResultBody(sucursales, data.items, canAudit: canAudit),
               loading: () => _buildLoadingBody(sucursales),
               error: (error, _) => _buildErrorBody(sucursales, error),
             ),
@@ -72,7 +76,9 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
           ),
           child: const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('Aplica al menos un filtro para visualizar documentos.'),
+            child: Text(
+              'Aplica al menos un filtro para visualizar documentos.',
+            ),
           ),
         ),
       ],
@@ -101,7 +107,11 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
     );
   }
 
-  Widget _buildResultBody(List<String> sucursales, List<MermaDocModel> items) {
+  Widget _buildResultBody(
+    List<String> sucursales,
+    List<MermaDocModel> items, {
+    required bool canAudit,
+  }) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -110,10 +120,12 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
         if (items.isEmpty)
           const Padding(
             padding: EdgeInsets.all(20),
-            child: Center(child: Text('Sin documentos para los filtros seleccionados')),
+            child: Center(
+              child: Text('Sin documentos para los filtros seleccionados'),
+            ),
           )
         else
-          ...items.map(_buildDocCard),
+          ...items.map((doc) => _buildDocCard(doc, canAudit: canAudit)),
       ],
     );
   }
@@ -135,74 +147,74 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
         alignment: WrapAlignment.center,
         runAlignment: WrapAlignment.center,
         children: [
-        SizedBox(
-          width: fieldWidth,
-          child: TextField(
-            controller: _documentoCtrl,
-            decoration: fieldDecoration.copyWith(labelText: 'Documento'),
-            onSubmitted: (_) => _applyFilters(),
-          ),
-        ),
-        SizedBox(
-          width: fieldWidth,
-          child: TextField(
-            controller: _usuarioCtrl,
-            decoration: fieldDecoration.copyWith(labelText: 'Usuario'),
-            onSubmitted: (_) => _applyFilters(),
-          ),
-        ),
-        SizedBox(
-          width: dropWidth,
-          child: DropdownButtonFormField<String>(
-            key: ValueKey('aud-suc-$_suc'),
-            initialValue: _suc.trim().isEmpty ? null : _suc,
-            isExpanded: true,
-            hint: const Text('Seleccionar'),
-            decoration: fieldDecoration.copyWith(labelText: 'Sucursal'),
-            items: [
-              ...sucursales.map(
-                (item) => DropdownMenuItem(value: item, child: Text(item)),
-              ),
-            ],
-            onChanged: (value) => setState(() => _suc = value ?? ''),
-          ),
-        ),
-        SizedBox(
-          width: dateWidth,
-          child: TextField(
-            controller: _fechaCtrl,
-            readOnly: true,
-            decoration: fieldDecoration.copyWith(
-              labelText: 'Fecha',
-              suffixIcon: IconButton(
-                onPressed: () => _pickDate(_fechaCtrl),
-                icon: const Icon(Icons.calendar_today),
-              ),
+          SizedBox(
+            width: fieldWidth,
+            child: TextField(
+              controller: _documentoCtrl,
+              decoration: fieldDecoration.copyWith(labelText: 'Documento'),
+              onSubmitted: (_) => _applyFilters(),
             ),
-            onTap: () => _pickDate(_fechaCtrl),
           ),
-        ),
-        ElevatedButton.icon(
-          onPressed: _applyFilters,
-          icon: const Icon(Icons.search),
-          label: const Text('Filtrar'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _clearFilters,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Limpiar'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _scanDocumentQr,
-          icon: const Icon(Icons.qr_code_scanner),
-          label: const Text('Escanear QR'),
-        ),
+          SizedBox(
+            width: fieldWidth,
+            child: TextField(
+              controller: _usuarioCtrl,
+              decoration: fieldDecoration.copyWith(labelText: 'Usuario'),
+              onSubmitted: (_) => _applyFilters(),
+            ),
+          ),
+          SizedBox(
+            width: dropWidth,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('aud-suc-$_suc'),
+              initialValue: _suc.trim().isEmpty ? null : _suc,
+              isExpanded: true,
+              hint: const Text('Seleccionar'),
+              decoration: fieldDecoration.copyWith(labelText: 'Sucursal'),
+              items: [
+                ...sucursales.map(
+                  (item) => DropdownMenuItem(value: item, child: Text(item)),
+                ),
+              ],
+              onChanged: (value) => setState(() => _suc = value ?? ''),
+            ),
+          ),
+          SizedBox(
+            width: dateWidth,
+            child: TextField(
+              controller: _fechaCtrl,
+              readOnly: true,
+              decoration: fieldDecoration.copyWith(
+                labelText: 'Fecha',
+                suffixIcon: IconButton(
+                  onPressed: () => _pickDate(_fechaCtrl),
+                  icon: const Icon(Icons.calendar_today),
+                ),
+              ),
+              onTap: () => _pickDate(_fechaCtrl),
+            ),
+          ),
+          ElevatedButton.icon(
+            onPressed: _applyFilters,
+            icon: const Icon(Icons.search),
+            label: const Text('Filtrar'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _clearFilters,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Limpiar'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _scanDocumentQr,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Escanear QR'),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildDocCard(MermaDocModel doc) {
+  Widget _buildDocCard(MermaDocModel doc, {required bool canAudit}) {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -215,7 +227,7 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
           'SUC ${doc.suc} | FCNC ${doc.fcnc?.toIso8601String() ?? '-'} | Total ${doc.total.toStringAsFixed(2)}',
         ),
         trailing: MermaStatusChip(estatus: doc.estatus),
-        onTap: () => _auditar(doc.docmer),
+        onTap: canAudit ? () => _auditar(doc.docmer) : null,
       ),
     );
   }
@@ -225,7 +237,8 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
     final usuario = _usuarioCtrl.text.trim();
     final suc = _suc.trim();
     final fecha = _fechaCtrl.text.trim();
-    final hasAnyFilter = docmer.isNotEmpty ||
+    final hasAnyFilter =
+        docmer.isNotEmpty ||
         usuario.isNotEmpty ||
         suc.isNotEmpty ||
         fecha.isNotEmpty;
@@ -233,7 +246,9 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
     if (!hasAnyFilter) {
       setState(() => _hasAppliedFilters = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Captura al menos un filtro para consultar.')),
+        const SnackBar(
+          content: Text('Captura al menos un filtro para consultar.'),
+        ),
       );
       return;
     }
@@ -343,7 +358,9 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
     final parsedDocmer = _extractDocmer(scanned);
     if (parsedDocmer.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo leer DOCMER del codigo escaneado.')),
+        const SnackBar(
+          content: Text('No se pudo leer DOCMER del codigo escaneado.'),
+        ),
       );
       return;
     }
@@ -384,13 +401,17 @@ class _MermaAuditoriaPageState extends ConsumerState<MermaAuditoriaPage> {
     );
     if (payload == null) return;
     try {
-      await ref
-          .read(mermaApiProvider)
-          .auditar(
-            docmer,
-            obsAudit: (payload['obsAudit'] ?? '').toString(),
-            confirmFisica: payload['confirmFisica'] == true,
-          );
+      await runMermaCrudOperation(
+        ref.read(mermaAuditoriaCrudPermissionProvider.future),
+        () => ref
+            .read(mermaApiProvider)
+            .auditar(
+              docmer,
+              obsAudit: (payload['obsAudit'] ?? '').toString(),
+              confirmFisica: payload['confirmFisica'] == true,
+            ),
+        canUpdate: true,
+      );
       ref.invalidate(mermaAuditoriaPendientesProvider(_filters));
       if (!mounted) return;
       ScaffoldMessenger.of(

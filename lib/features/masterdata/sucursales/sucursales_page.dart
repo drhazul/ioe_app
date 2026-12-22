@@ -41,6 +41,9 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
   }
 
   Future<void> _showEditor({SucursalGestionModel? row}) async {
+    final permissions = await ref.read(sucursalesGestionCrudPermissionProvider.future);
+    if (row == null ? !permissions.canCreate : !permissions.canUpdate) return;
+    if (!mounted) return;
     final isEdit = row != null;
     final codigoCtrl = TextEditingController(text: row?.codigo ?? '');
     final nombreCtrl = TextEditingController(text: row?.nombre ?? '');
@@ -201,6 +204,8 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
   }
 
   Future<void> _deleteSelected(List<SucursalGestionModel> rows) async {
+    final permissions = await ref.read(sucursalesGestionCrudPermissionProvider.future);
+    if (!permissions.canDelete || !mounted) return;
     if (_selectedIds.isEmpty) return;
     final toDelete = rows.where((e) => _selectedIds.contains(e.id)).toList();
     final confirmed = await showDialog<bool>(
@@ -248,6 +253,7 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
   @override
   Widget build(BuildContext context) {
     final asyncRows = ref.watch(sucursalesGestionListProvider);
+    final permissions = ref.watch(sucursalesGestionCrudPermissionProvider).valueOrNull;
 
     final body = asyncRows.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -262,7 +268,7 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   ElevatedButton.icon(
-                    onPressed: _busy ? null : () => _showEditor(),
+                    onPressed: _busy || permissions?.canCreate != true ? null : () => _showEditor(),
                     icon: const Icon(Icons.add),
                     label: const Text('Agregar'),
                     style: ElevatedButton.styleFrom(
@@ -276,7 +282,7 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton.icon(
-                    onPressed: _busy || _selectedIds.isEmpty
+                    onPressed: _busy || permissions?.canDelete != true || _selectedIds.isEmpty
                         ? null
                         : () => _deleteSelected(rows),
                     icon: const Icon(Icons.delete_outline),
@@ -459,9 +465,9 @@ class _SucursalesPageState extends ConsumerState<SucursalesPage> {
                   _deleteSelected(<SucursalGestionModel>[row]);
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Editar')),
-                PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'edit', enabled: ref.read(sucursalesGestionCrudPermissionProvider).valueOrNull?.canUpdate == true, child: const Text('Editar')),
+                PopupMenuItem(value: 'delete', enabled: ref.read(sucursalesGestionCrudPermissionProvider).valueOrNull?.canDelete == true, child: const Text('Eliminar')),
               ],
               child: const Align(
                 alignment: Alignment.center,

@@ -6,6 +6,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 
 import 'captura_models.dart';
 import 'captura_providers.dart';
@@ -14,10 +16,15 @@ class CapturaInventarioPage extends ConsumerStatefulWidget {
   const CapturaInventarioPage({super.key});
 
   @override
-  ConsumerState<CapturaInventarioPage> createState() => _CapturaInventarioPageState();
+  ConsumerState<CapturaInventarioPage> createState() =>
+      _CapturaInventarioPageState();
 }
 
 class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
+  static const _permissionQuery = EffectiveFrontCrudQuery(
+    frontCode: 'DAT_CONT_CAPTURA',
+    backendCode: 'capturas',
+  );
   final _upcCtrl = TextEditingController();
   final _cantidadCtrl = TextEditingController();
   final _upcFocus = FocusNode();
@@ -27,6 +34,7 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
   ProviderSubscription<String?>? _selectedAlmacenSub;
 
   String? _selectedCont;
+  bool _selectionRemoved = false;
   String _selectedAlmacen = '001';
   bool _sending = false;
   bool _scannerOpen = false;
@@ -43,19 +51,31 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
       _selectedCont = savedCont.trim();
     }
     _applySelectedAlmacen(ref.read(capturaSelectedAlmacenProvider));
-    _correctionUpcSub = ref.listenManual<String?>(capturaCorrectionUpcProvider, (prev, next) {
-      _applyCorrectionUpc(next);
-    });
+    _correctionUpcSub = ref.listenManual<String?>(
+      capturaCorrectionUpcProvider,
+      (prev, next) {
+        _applyCorrectionUpc(next);
+      },
+    );
     _applyCorrectionUpc(ref.read(capturaCorrectionUpcProvider));
-    _selectedContSub = ref.listenManual<String?>(capturaSelectedContProvider, (prev, next) {
+    _selectedContSub = ref.listenManual<String?>(capturaSelectedContProvider, (
+      prev,
+      next,
+    ) {
       final value = next?.trim() ?? '';
       if (value.isEmpty || value == _selectedCont) return;
       if (!mounted) return;
-      setState(() => _selectedCont = value);
+      setState(() {
+        _selectedCont = value;
+        _selectionRemoved = false;
+      });
     });
-    _selectedAlmacenSub = ref.listenManual<String?>(capturaSelectedAlmacenProvider, (prev, next) {
-      _applySelectedAlmacen(next);
-    });
+    _selectedAlmacenSub = ref.listenManual<String?>(
+      capturaSelectedAlmacenProvider,
+      (prev, next) {
+        _applySelectedAlmacen(next);
+      },
+    );
   }
 
   @override
@@ -103,6 +123,11 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
   @override
   Widget build(BuildContext context) {
     final conteosAsync = ref.watch(conteosDisponiblesProvider);
+    final validSelection = _hasCurrentSelection(conteosAsync);
+    final permissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(_permissionQuery),
+    );
+    final permissions = permissionAsync.asData?.value;
 
     return Scaffold(
       appBar: AppBar(
@@ -113,12 +138,16 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
         ),
         actions: [
           IconButton(
-            onPressed: (_selectedCont == null || _selectedCont!.isEmpty) ? null : () => _goToDetalle(context),
+            onPressed: !validSelection
+                ? null
+                : () => _goToDetalle(context),
             icon: const Icon(Icons.list_alt),
             tooltip: 'Detalle captura',
           ),
           IconButton(
-            onPressed: () => ref.invalidate(conteosDisponiblesProvider),
+            onPressed: permissions?.canRead == true
+                ? () => ref.invalidate(conteosDisponiblesProvider)
+                : null,
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar conteos',
           ),
@@ -126,10 +155,12 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          if (permissions?.canRead != true) return;
           ref.invalidate(conteosDisponiblesProvider);
           await ref.read(conteosDisponiblesProvider.future);
         },
         child: conteosAsync.when(
+          skipLoadingOnRefresh: false,
           data: (conteos) {
             _syncSelection(conteos);
 
@@ -137,7 +168,9 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
-                children: const [Text('No hay conteos en estado CAPTURA/LISTO')],
+                children: const [
+                  Text('No hay conteos en estado CAPTURA/LISTO'),
+                ],
               );
             }
 
@@ -152,11 +185,15 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
                 const SizedBox(height: 12),
                 _buildCantidadInput(),
                 const SizedBox(height: 20),
-                _buildSubmitButton(),
+                _buildSubmitButton(
+                  canCreate: validSelection && permissions?.canCreate == true,
+                ),
                 if (_lastResult != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    _lastResult!.idempotent ? 'Última captura idempotente (ya existía).' : 'Última captura registrada.',
+                    _lastResult!.idempotent
+                        ? 'Última captura idempotente (ya existía).'
+                        : 'Última captura registrada.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -175,10 +212,16 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Error al cargar conteos: $e'),
+              Text(
+                permissions?.canRead == false
+                    ? 'No tienes permiso de lectura para Capturas'
+                    : 'Error al cargar conteos: $e',
+              ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
-                onPressed: () => ref.invalidate(conteosDisponiblesProvider),
+                onPressed: permissions?.canRead == true
+                    ? () => ref.invalidate(conteosDisponiblesProvider)
+                    : null,
                 icon: const Icon(Icons.refresh),
                 label: const Text('Reintentar'),
               ),
@@ -189,18 +232,32 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
     );
   }
 
+  bool _hasCurrentSelection(AsyncValue<List<ConteoDisponible>> catalog) {
+    if (_selectedCont == null || catalog.isLoading || catalog.hasError) {
+      return false;
+    }
+    return catalog.asData?.value.where(
+      (c) => capturaKey(c.cont ?? c.tokenreg, c.suc ?? '') == _selectedCont,
+    ).length == 1;
+  }
+
   Widget _buildConteoDropdown(List<ConteoDisponible> conteos) {
     final items = conteos
         .map(
           (c) => DropdownMenuItem<String>(
-            value: c.cont ?? c.tokenreg,
-            child: Text('${c.cont ?? c.tokenreg} · ${c.suc ?? '-'} · ${c.estado ?? ''}'),
+            value: capturaKey(c.cont ?? c.tokenreg, c.suc ?? ""),
+            child: Text(
+              '${c.cont ?? c.tokenreg} · ${c.suc ?? '-'} · ${c.estado ?? ''}',
+            ),
           ),
         )
         .toList();
 
     return DropdownButtonFormField<String>(
-      initialValue: _selectedCont,
+      initialValue:
+          items.where((item) => item.value == _selectedCont).length == 1
+          ? _selectedCont
+          : null,
       decoration: const InputDecoration(
         labelText: 'Conteo disponible',
         border: OutlineInputBorder(),
@@ -211,6 +268,7 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
           : (v) {
               setState(() {
                 _selectedCont = v;
+                _selectionRemoved = false;
               });
               ref.read(capturaSelectedContProvider.notifier).state = v;
             },
@@ -237,7 +295,10 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
                       : (v) {
                           if (!v) return;
                           setState(() => _selectedAlmacen = alm);
-                          ref.read(capturaSelectedAlmacenProvider.notifier).state = alm;
+                          ref
+                                  .read(capturaSelectedAlmacenProvider.notifier)
+                                  .state =
+                              alm;
                         },
                 ),
               )
@@ -286,14 +347,19 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
         border: OutlineInputBorder(),
         helperText: 'Admite valores negativos para correcciones.',
       ),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+      keyboardType: const TextInputType.numberWithOptions(
+        decimal: true,
+        signed: true,
+      ),
       enabled: !_sending,
       onSubmitted: (_) => _submit(),
     );
   }
 
-  Widget _buildSubmitButton() {
-    final canSubmit = !_sending &&
+  Widget _buildSubmitButton({required bool canCreate}) {
+    final canSubmit =
+        canCreate &&
+        !_sending &&
         (_selectedCont != null && _selectedCont!.isNotEmpty) &&
         _upcCtrl.text.trim().isNotEmpty &&
         _cantidadCtrl.text.trim().isNotEmpty;
@@ -301,7 +367,11 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
     return ElevatedButton.icon(
       onPressed: canSubmit ? _submit : null,
       icon: _sending
-          ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          ? const SizedBox(
+              height: 16,
+              width: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
           : const Icon(Icons.check),
       label: Text(_sending ? 'Enviando...' : 'Confirmar'),
     );
@@ -313,17 +383,40 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
       _showMessage('Selecciona un conteo');
       return;
     }
-    context.go('/inventarios/${Uri.encodeComponent(cont)}/captura/detalle');
+    final parts = capturaParts(cont);
+    if (parts.length != 2 ||
+        parts[0].trim().isEmpty ||
+        parts[1].trim().isEmpty) {
+      _showMessage('Selecciona un conteo con sucursal válida');
+      return;
+    }
+    context.go('/inventarios/captura/detalle');
   }
 
   Future<void> _submit() async {
     if (_sending) return;
+    if (!_hasCurrentSelection(ref.read(conteosDisponiblesProvider))) {
+      _showMessage('Selecciona un conteo disponible.');
+      return;
+    }
+    final permission = ref.read(effectiveFrontCrudPermissionProvider(_permissionQuery));
+    if (permission.asData?.value.canCreate != true) {
+      _showMessage('Sin permiso para registrar capturas');
+      return;
+    }
     final cont = _selectedCont;
     final upc = _upcCtrl.text.trim();
     final cantidadStr = _cantidadCtrl.text.trim().replaceAll(',', '.');
 
     if (cont == null || cont.isEmpty) {
       _showMessage('Selecciona un conteo');
+      return;
+    }
+    final parts = capturaParts(cont);
+    if (parts.length != 2 ||
+        parts[0].trim().isEmpty ||
+        parts[1].trim().isEmpty) {
+      _showMessage('Selecciona un conteo con sucursal válida');
       return;
     }
     if (upc.isEmpty || cantidadStr.isEmpty) {
@@ -342,7 +435,8 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
     try {
       final api = ref.read(capturaApiProvider);
       final res = await api.registrarCaptura(
-        cont: cont,
+        cont: parts[0],
+        suc: parts[1],
         almacen: _selectedAlmacen,
         upc: upc,
         cantidad: cantidad,
@@ -358,7 +452,11 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
       });
 
       HapticFeedback.mediumImpact();
-      _showMessage(res.idempotent ? 'Captura ya existía (idempotente)' : 'Captura registrada');
+      _showMessage(
+        res.idempotent
+            ? 'Captura ya existía (idempotente)'
+            : 'Captura registrada',
+      );
 
       // Listo para la siguiente captura
       _upcFocus.requestFocus();
@@ -408,11 +506,15 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
                   if (raw == null || raw.isEmpty) continue;
 
                   final format = barcode.format;
-                  final allowed = format == BarcodeFormat.ean13 || format == BarcodeFormat.upcA;
+                  final allowed =
+                      format == BarcodeFormat.ean13 ||
+                      format == BarcodeFormat.upcA;
                   if (!allowed) {
                     if (!reportedInvalid) {
                       reportedInvalid = true;
-                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Código no válido')));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(content: Text('Código no válido')),
+                      );
                     }
                     continue;
                   }
@@ -442,27 +544,23 @@ class _CapturaInventarioPageState extends ConsumerState<CapturaInventarioPage> {
   }
 
   void _syncSelection(List<ConteoDisponible> conteos) {
-    if (conteos.isEmpty) {
-      if (_selectedCont != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _selectedCont = null);
-          ref.read(capturaSelectedContProvider.notifier).state = null;
-        });
-      }
-      return;
-    }
-
-    final exists = _selectedCont != null && conteos.any((c) => (c.cont ?? c.tokenreg) == _selectedCont);
-
-    if (_selectedCont == null || !exists) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final first = conteos.first;
-        final next = first.cont ?? first.tokenreg;
-        setState(() => _selectedCont = next);
-        ref.read(capturaSelectedContProvider.notifier).state = next;
+    final previous = _selectedCont;
+    if (previous == null && (_selectionRemoved || conteos.isEmpty)) return;
+    if (conteos.any((c) => capturaKey(c.cont ?? c.tokenreg, c.suc ?? '') == previous)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedCont != previous) return;
+      final current = ref.read(conteosDisponiblesProvider);
+      if (current.isLoading || !identical(current.asData?.value, conteos)) return;
+      // Nunca redirigir una captura pendiente a otro conteo al perder acceso.
+      final next = previous == null
+          ? capturaKey(conteos.first.cont ?? conteos.first.tokenreg, conteos.first.suc ?? '')
+          : null;
+      setState(() {
+        _selectedCont = next;
+        _selectionRemoved = previous != null;
       });
-    }
+      ref.read(capturaSelectedContProvider.notifier).state = next;
+    });
   }
 
   void _showMessage(String text) {

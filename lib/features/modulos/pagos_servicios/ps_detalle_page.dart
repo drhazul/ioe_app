@@ -44,6 +44,12 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(psCrudProvider);
+    if (permissions.isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final flags = permissions.valueOrNull;
+    if (flags == null || !flags.canRead) {
+      return Scaffold(appBar: AppBar(title: const Text('Pago de Servicios')), body: const Center(child: Text('Sin acceso a Pago de Servicios')));
+    }
     final detailAsync = ref.watch(psDetalleProvider(widget.idFol));
     final selectedArt = ref.watch(psSelectedArtProvider);
     final appBarHeader = detailAsync.maybeWhen(
@@ -75,7 +81,7 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
         actions: [
           IconButton(
             tooltip: 'Procesar servicio',
-            onPressed: appBarCanProcesar && !_processingServicio
+            onPressed: flags.canUpdate && appBarCanProcesar && !_processingServicio
                 ? _procesarServicio
                 : null,
             icon: _processingServicio
@@ -105,7 +111,7 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
         data: (detail) {
           final header = detail.header;
           final estado = (header.esta ?? '').trim().toUpperCase();
-          final blockedByStatus =
+          final blockedByStatus = !flags.canUpdate ||
               estado == 'PAGADO' || estado == 'CERRADO_PS' || estado == 'TRANSMITIR';
           final editable = estado == 'PENDIENTE' && !blockedByStatus;
           final client = header.clien ?? 0;
@@ -149,6 +155,7 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
             lines: detail.ticket,
             selectedArt: selectedArt,
             editable: editable,
+            canDelete: flags.canRead && flags.canDelete && estado == 'PENDIENTE',
             interactive: !blockedByStatus,
             onSelect: (art) => ref.read(psSelectedArtProvider.notifier).state = art,
             onEdit: _editarPvta,
@@ -508,6 +515,9 @@ class _PsDetallePageState extends ConsumerState<PsDetallePage> {
     if (confirm != true || !mounted) return;
 
     try {
+      ref.invalidate(psCrudProvider);
+      final permission = await ref.read(psCrudProvider.future);
+      if (!permission.canRead || !permission.canDelete || !mounted) return;
       await ref.read(psApiProvider).deleteLine(idFol: widget.idFol, art: art);
       ref.invalidate(psDetalleProvider(widget.idFol));
       ref.read(psSelectedArtProvider.notifier).state = null;
@@ -987,6 +997,7 @@ class _TicketSection extends StatelessWidget {
     required this.lines,
     required this.selectedArt,
     required this.editable,
+    required this.canDelete,
     required this.interactive,
     required this.onSelect,
     required this.onEdit,
@@ -996,6 +1007,7 @@ class _TicketSection extends StatelessWidget {
   final List<PsTicketLine> lines;
   final String? selectedArt;
   final bool editable;
+  final bool canDelete;
   final bool interactive;
   final ValueChanged<String?> onSelect;
   final ValueChanged<PsTicketLine> onEdit;
@@ -1038,7 +1050,7 @@ class _TicketSection extends StatelessWidget {
                           ),
                           IconButton(
                             tooltip: 'Eliminar',
-                            onPressed: editable ? () => onDelete(line) : null,
+                            onPressed: canDelete ? () => onDelete(line) : null,
                             icon: const Icon(Icons.delete_outline),
                           ),
                         ],

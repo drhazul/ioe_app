@@ -8,7 +8,7 @@ final datCatRegApiProvider = Provider<DatCatRegApi>(
   (ref) => DatCatRegApi(ref.read(dioProvider), ref.read(storageProvider)),
 );
 
-final datCatRegListProvider = FutureProvider.autoDispose<List<DatCatRegModel>>((ref) async {
+final datCatRegListProvider = FutureProvider.autoDispose.family<List<DatCatRegModel>, String>((ref, front) async {
   final api = ref.read(datCatRegApiProvider);
-  return api.fetchRegimenes();
+  return api.fetchRegimenes(front);
 });

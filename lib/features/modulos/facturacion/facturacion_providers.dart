@@ -1,11 +1,31 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'facturacion_api.dart';
+
+const _facturacionPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA',
+  backendCode: 'facturacion',
+);
 
 final facturacionApiProvider = Provider<FacturacionApi>(
   (ref) => FacturacionApi(ref.read(dioProvider)),
 );
+
+final facturacionSucursalesProvider =
+    FutureProvider.autoDispose<List<FacturacionSucursal>>((ref) async {
+      final auth = ref.watch(authControllerProvider);
+      if (!auth.isAuthenticated) return const <FacturacionSucursal>[];
+      final permission = await ref.watch(
+        effectiveFrontCrudPermissionProvider(
+          _facturacionPermissionQuery,
+        ).future,
+      );
+      if (!permission.canRead) return const <FacturacionSucursal>[];
+      return ref.read(facturacionApiProvider).fetchSucursales();
+    });
 
 final facturacionPageProvider = StateProvider<int>((ref) => 1);
 final facturacionPageSizeProvider = StateProvider<int>((ref) => 150);
@@ -15,6 +35,19 @@ final facturasPendientesProvider = FutureProvider<FacturacionPendientesPage>((
 ) async {
   final auth = ref.watch(authControllerProvider);
   if (!auth.isAuthenticated) {
+    return const FacturacionPendientesPage(
+      data: [],
+      total: 0,
+      page: 1,
+      pageSize: 150,
+      totalPages: 0,
+    );
+  }
+
+  final permission = await ref.watch(
+    effectiveFrontCrudPermissionProvider(_facturacionPermissionQuery).future,
+  );
+  if (!permission.canRead) {
     return const FacturacionPendientesPage(
       data: [],
       total: 0,

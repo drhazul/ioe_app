@@ -24,6 +24,11 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permisos = ref.watch(pvClientesPermisosProvider);
+    if (permisos.isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (permisos.valueOrNull?.canRead != true) {
+      return Scaffold(appBar: AppBar(title: const Text('Clientes')), body: const Center(child: Text('Sin acceso a clientes')));
+    }
     final clientesAsync = ref.watch(clientesListProvider);
 
     return Scaffold(
@@ -37,7 +42,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: permisos.valueOrNull?.canCreate != true ? null : FloatingActionButton(
         onPressed: () => _openCreateDialog(context, ref),
         child: const Icon(Icons.add),
       ),
@@ -54,12 +59,19 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
               _selected = null;
             }
 
-            final listPanel = _ClientesList(
+            final table = _ClientesList(
               clientes: filtered,
               selected: _selected,
               onSelect: (c) => setState(() => _selected = c),
             );
 
+            final listPanel = LayoutBuilder(builder: (context, box) {
+              if (box.maxWidth >= 680) return table;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: 680, child: table),
+              );
+            });
             final detailPanel = _ClienteDetail(cliente: _selected);
 
             return ListView(
@@ -77,7 +89,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                 ),
                 const SizedBox(height: 10),
                 if (isNarrow) ...[
-                  listPanel,
+                  SizedBox(height: 420, child: listPanel),
                   const SizedBox(height: 10),
                   detailPanel,
                 ] else
@@ -157,7 +169,9 @@ class _SearchBar extends StatelessWidget {
       elevation: 0,
       child: Padding(
         padding: const EdgeInsets.all(10),
-        child: Row(
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 8,
           children: [
             const Text('Buscar por:'),
             const SizedBox(width: 8),
@@ -171,7 +185,8 @@ class _SearchBar extends StatelessWidget {
               onChanged: (v) => onSearchByChanged(v ?? 'NOMBRE'),
             ),
             const SizedBox(width: 12),
-            Expanded(
+            SizedBox(
+              width: 200,
               child: TextField(
                 controller: controller,
                 decoration: const InputDecoration(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 
 import 'datart_providers.dart';
 
@@ -72,7 +73,7 @@ class _DatArtFormPageState extends ConsumerState<DatArtFormPage> {
 
   Future<void> _bootstrap() async {
     if (_isNew) return;
-    final data = await ref.read(datArtApiProvider).fetchArticulo(widget.suc!, widget.art!, widget.upc!);
+    final data = await ref.read(datArtCatalogApiProvider).fetchArticulo(widget.suc!, widget.art!, widget.upc!);
     _sucCtrl.text = data.suc;
     _tipoCtrl.text = data.tipo ?? '';
     _artCtrl.text = data.art;
@@ -179,6 +180,8 @@ class _DatArtFormPageState extends ConsumerState<DatArtFormPage> {
   }
 
   Future<void> _submit() async {
+    final permission = ref.read(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    if (permission?.canRead != true || (_isNew ? permission?.canCreate != true : permission?.canUpdate != true)) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     final upc = _upcCtrl.text.trim().toUpperCase();
@@ -227,12 +230,12 @@ class _DatArtFormPageState extends ConsumerState<DatArtFormPage> {
 
     try {
       if (_isNew) {
-        await ref.read(datArtApiProvider).createArticulo(payload);
+        await ref.read(datArtCatalogApiProvider).createArticulo(payload);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Artículo creado')));
         }
       } else {
-        await ref.read(datArtApiProvider).updateArticulo(widget.suc!, widget.art!, widget.upc!, payload);
+        await ref.read(datArtCatalogApiProvider).updateArticulo(widget.suc!, widget.art!, widget.upc!, payload);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Artículo actualizado')));
         }
@@ -249,6 +252,8 @@ class _DatArtFormPageState extends ConsumerState<DatArtFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    final canSave = permission?.canRead == true && (_isNew ? permission?.canCreate == true : permission?.canUpdate == true);
     final numberInputType = const TextInputType.numberWithOptions(decimal: true, signed: true);
     final numberFormatters = [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.-]'))];
     final intFormatters = [FilteringTextInputFormatter.digitsOnly];
@@ -703,7 +708,7 @@ class _DatArtFormPageState extends ConsumerState<DatArtFormPage> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _saving ? null : _submit,
+                      onPressed: _saving || !canSave ? null : _submit,
                       icon: _saving
                           ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.save),

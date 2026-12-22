@@ -4,7 +4,7 @@ import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../reloj_checador/consultas/download_helper.dart';
+import 'package:ioe_app/core/download_helper.dart';
 import '../../../punto_venta/cotizaciones/detalle_cot/jrq_models.dart';
 import '../../domain/sugeridos_models.dart';
 import '../../providers/sugeridos_provider.dart';
@@ -48,6 +48,22 @@ class _SugeridosPageState extends ConsumerState<SugeridosPage> {
 
   @override
   Widget build(BuildContext context) {
+    final accessAsync = ref.watch(sugeridosCalculoCrudPermissionProvider);
+    if (accessAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (accessAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Planeacion y sugeridos de compra')),
+        body: const Center(
+          child: Text(
+            'No tienes permiso de consulta para Planeacion y sugeridos.',
+          ),
+        ),
+      );
+    }
+    final orderAccessAsync = ref.watch(ordenesCompraCrudPermissionProvider);
+    final canCreateOrder = canCreatePurchaseOrder(orderAccessAsync.asData?.value);
     final sucsAsync = ref.watch(sugeridosSucursalesProvider);
     final proveedoresAsync = ref.watch(sugeridosProveedoresProvider);
     final depaAsync = ref.watch(sugeridosJrqDepaProvider);
@@ -163,6 +179,7 @@ class _SugeridosPageState extends ConsumerState<SugeridosPage> {
                         data: (result) => _CalculoSection(
                           items: result.items,
                           totalItems: result.total,
+                          canCreateOrder: canCreateOrder,
                           page: result.page,
                           limit: result.limit,
                           selectedArts: _selectedArts,
@@ -385,11 +402,38 @@ class _SugeridosPageState extends ConsumerState<SugeridosPage> {
   }
 
   Future<void> _createOrden(List<SugeridoCalculoModel> items) async {
+    try {
+      final permission = await ref.read(
+        ordenesCompraCrudPermissionProvider.future,
+      );
+      if (!mounted) return;
+      if (!canCreatePurchaseOrder(permission)) {
+        _snack('No tienes permiso para crear ordenes de compra.');
+        return;
+      }
+    } catch (_) {
+      _snack('No se pudo verificar el permiso para crear ordenes de compra.');
+      return;
+    }
     final selected = items
         .where((item) => item.cantFinalCompra > 0 || item.ped > 0)
         .toList();
     if (selected.isEmpty) {
       _snack('Selecciona al menos un articulo sugerido.');
+      return;
+    }
+    final sucOrden = _suc;
+    try {
+      final allowed = await ref.read(ordenesSucursalesProvider.future);
+      if (!mounted || _suc != sucOrden) return;
+      if (!allowed.any((s) => s.toUpperCase() == sucOrden.toUpperCase())) {
+        _snack('Sin acceso a órdenes de compra en esta sucursal.');
+        return;
+      }
+    } catch (_) {
+      if (mounted) {
+        _snack('No se pudo verificar el acceso a órdenes de compra.');
+      }
       return;
     }
     final providerIds = selected.map((item) => item.nprov).toSet();
@@ -415,10 +459,16 @@ class _SugeridosPageState extends ConsumerState<SugeridosPage> {
       ),
     );
     if (confirm != true || !mounted) return;
+    if (!canCreatePurchaseOrder(
+      ref.read(ordenesCompraCrudPermissionProvider).asData?.value,
+    )) {
+      _snack('No tienes permiso para crear ordenes de compra.');
+      return;
+    }
     try {
       final created = await ref
           .read(sugeridosApiProvider)
-          .create(suc: _suc, nprov: providerIds.first, items: selected);
+          .create(suc: sucOrden, nprov: providerIds.first, items: selected);
       if (!mounted) return;
       _snack('O.C. ${created.nped} creada.');
       setState(() {
@@ -779,6 +829,7 @@ class _CalculoSection extends StatefulWidget {
   const _CalculoSection({
     required this.items,
     required this.totalItems,
+    required this.canCreateOrder,
     required this.page,
     required this.limit,
     required this.selectedArts,
@@ -793,6 +844,7 @@ class _CalculoSection extends StatefulWidget {
 
   final List<SugeridoCalculoModel> items;
   final int totalItems;
+  final bool canCreateOrder;
   final int page;
   final int limit;
   final Set<String> selectedArts;
@@ -909,11 +961,12 @@ class _CalculoSectionState extends State<_CalculoSection> {
                   icon: const Icon(Icons.deselect),
                   label: const Text('Limpiar'),
                 ),
-                FilledButton.icon(
-                  onPressed: selectedArts.isEmpty ? null : widget.onCreate,
-                  icon: const Icon(Icons.playlist_add_check),
-                  label: Text('Crear O.C. (${selectedArts.length})'),
-                ),
+                if (widget.canCreateOrder)
+                  FilledButton.icon(
+                    onPressed: selectedArts.isEmpty ? null : widget.onCreate,
+                    icon: const Icon(Icons.playlist_add_check),
+                    label: Text('Crear O.C. (${selectedArts.length})'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: items.isEmpty ? null : widget.onExport,
                   icon: const Icon(Icons.table_view),

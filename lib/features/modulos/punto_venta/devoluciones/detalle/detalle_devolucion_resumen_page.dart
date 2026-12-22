@@ -14,6 +14,19 @@ class DetalleDevolucionResumenPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final permission = ref.watch(devolucionesPuedeActualizarProvider);
+    if (permission.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (permission.valueOrNull != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Devoluciones')),
+        body: Center(child: TextButton(
+          onPressed: () => context.go('/punto-venta/devoluciones'),
+          child: const Text('Preparar requiere permiso de actualización. Volver al panel'),
+        )),
+      );
+    }
     final detalleAsync = ref.watch(
       devolucionDetallePreparadoProvider(idfolDev),
     );

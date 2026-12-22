@@ -6,7 +6,6 @@ import 'package:ioe_app/core/app_theme.dart';
 
 import '../../../../../core/auth/auth_controller.dart';
 import '../../../../../core/storage.dart';
-import '../../../../masterdata/sucursales/sucursales_providers.dart';
 import '../../domain/transferencia_models.dart';
 import '../../providers/transferencia_provider.dart';
 
@@ -42,13 +41,25 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
+    final permissionAsync = ref.watch(transferenciaCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Transferencias entre sucursales')),
+        body: const Center(
+          child: Text('No tienes permiso de consulta para Transferencias.'),
+        ),
+      );
+    }
     final isJefeInventarios = auth.roleId == 2;
     final isLimitedEstatusRole = auth.roleId == 13008 || auth.roleId == 14008;
     final hideEstatusFilter = isJefeInventarios || isLimitedEstatusRole;
-    final hideSucursalFilter = isLimitedEstatusRole;
     final hideUsuarioFilter = isLimitedEstatusRole;
     final effectiveEstatus = isJefeInventarios ? '' : _estatus;
-    final effectiveSuc = hideSucursalFilter ? '' : _suc;
+    final effectiveSuc = _suc;
     final effectiveUsuario = hideUsuarioFilter ? '' : _usuario;
     final notificationScope = _notificationSeenScope(auth);
     _ensureSeenNotificationsLoaded(notificationScope);
@@ -79,11 +90,12 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
       appBar: AppBar(
         title: const Text('Transferencias entre sucursales'),
         actions: [
-          IconButton(
-            tooltip: 'Nueva solicitud',
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: _openCreateDialog,
-          ),
+          if (permission!.canCreate)
+            IconButton(
+              tooltip: 'Nueva solicitud',
+              icon: const Icon(Icons.add_circle_outline),
+              onPressed: _openCreateDialog,
+            ),
           _NotificationIconButton(
             count: notificationCount,
             onPressed: _openNotifications,
@@ -165,43 +177,42 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
                           setState(() => _estatus = value ?? ''),
                     ),
                   ),
-                if (!hideSucursalFilter)
-                  SizedBox(
-                    width: 150,
-                    child: asyncSucursales.when(
-                      data: (sucs) {
-                        final filterSucs =
-                            sucs
-                                .map((s) => s.trim().toUpperCase())
-                                .where((s) => s.isNotEmpty && s != '000')
-                                .toSet()
-                                .toList()
-                              ..sort();
-                        return DropdownButtonFormField<String>(
-                          initialValue: _suc,
+                SizedBox(
+                  width: 150,
+                  child: asyncSucursales.when(
+                    data: (sucs) {
+                      final filterSucs =
+                          sucs
+                              .map((s) => s.trim().toUpperCase())
+                              .where((s) => s.isNotEmpty && s != '000')
+                              .toSet()
+                              .toList()
+                            ..sort();
+                      return DropdownButtonFormField<String>(
+                        initialValue: filterSucs.contains(_suc) ? _suc : '',
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Sucursal',
+                          border: OutlineInputBorder(),
                           isDense: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Sucursal',
-                            border: OutlineInputBorder(),
-                            isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('Todas'),
                           ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: '',
-                              child: Text('Todas'),
-                            ),
-                            ...filterSucs.map(
-                              (s) => DropdownMenuItem(value: s, child: Text(s)),
-                            ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _suc = value ?? ''),
-                        );
-                      },
-                      loading: () => const LinearProgressIndicator(),
-                      error: (_, _) => const Text('Sin sucursales'),
-                    ),
+                          ...filterSucs.map(
+                            (s) => DropdownMenuItem(value: s, child: Text(s)),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _suc = value ?? ''),
+                      );
+                    },
+                    loading: () => const LinearProgressIndicator(),
+                    error: (_, _) => const Text('Sin sucursales'),
                   ),
+                ),
                 FilledButton.icon(
                   onPressed: _applyFilters,
                   icon: const Icon(Icons.search),
@@ -274,7 +285,6 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
 
   void _applyFilters() {
     final auth = ref.read(authControllerProvider);
-    final hideSucursalFilter = auth.roleId == 13008 || auth.roleId == 14008;
     final hideUsuarioFilter = auth.roleId == 13008 || auth.roleId == 14008;
     final hideEstatusFilter =
         auth.roleId == 2 || auth.roleId == 13008 || auth.roleId == 14008;
@@ -282,7 +292,7 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
         _docCtrl.text.trim().isNotEmpty ||
         (!hideUsuarioFilter && _usuarioCtrl.text.trim().isNotEmpty) ||
         _fechaCtrl.text.trim().isNotEmpty ||
-        (!hideSucursalFilter && _suc.trim().isNotEmpty) ||
+        _suc.trim().isNotEmpty ||
         (!hideEstatusFilter && _estatus.trim().isNotEmpty);
     if (!hasVisibleFilter) {
       setState(() => _hasAppliedFilters = false);
@@ -295,7 +305,6 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
       _doc = _docCtrl.text.trim();
       _usuario = hideUsuarioFilter ? '' : _usuarioCtrl.text.trim();
       _fecha = _fechaCtrl.text.trim();
-      if (hideSucursalFilter) _suc = '';
       if (hideUsuarioFilter) _usuarioCtrl.clear();
       if (hideEstatusFilter) _estatus = '';
       _hasAppliedFilters = true;
@@ -333,6 +342,10 @@ class _TransferenciasPageState extends ConsumerState<TransferenciasPage> {
   }
 
   Future<void> _openCreateDialog() async {
+    if (ref.read(transferenciaCrudPermissionProvider).asData?.value.canCreate !=
+        true) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -644,7 +657,7 @@ class _CreateTransferenciaDialogState
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    final sucsAsync = ref.watch(sucursalesListProvider);
+    final sucsAsync = ref.watch(transferenciaSucursalesProvider);
     final motivosAsync = ref.watch(transferenciaMotivosProvider);
     final priosAsync = ref.watch(transferenciaPrioridadesProvider);
     if (_sucEnt.isEmpty) _sucEnt = (auth.suc ?? '').trim().toUpperCase();
@@ -658,9 +671,9 @@ class _CreateTransferenciaDialogState
           children: [
             sucsAsync.when(
               data: (branches) {
-                final allTransferSucs =
+                final allowedSucs =
                     branches
-                        .map((b) => b.suc.trim().toUpperCase())
+                        .map((s) => s.trim().toUpperCase())
                         .where((s) => s.isNotEmpty && s != '000')
                         .toSet()
                         .toList()
@@ -676,14 +689,6 @@ class _CreateTransferenciaDialogState
                 final validOrigenSucs = List<String>.of(
                   origenesAsync.value ?? const [],
                 )..sort();
-                final isJefeInventarios =
-                    auth.roleId == 2 || auth.roleId == 0 || auth.roleId == 1;
-                final userSuc = (auth.suc ?? '').trim().toUpperCase();
-                final allowedSucs = isJefeInventarios
-                    ? allTransferSucs
-                    : allTransferSucs.contains(userSuc)
-                    ? <String>[userSuc]
-                    : <String>[];
                 if (_sucEnt.isNotEmpty && !allowedSucs.contains(_sucEnt)) {
                   _sucEnt = allowedSucs.isNotEmpty ? allowedSucs.first : '';
                 }
@@ -820,6 +825,10 @@ class _CreateTransferenciaDialogState
   }
 
   Future<void> _create() async {
+    if (ref.read(transferenciaCrudPermissionProvider).asData?.value.canCreate !=
+        true) {
+      return;
+    }
     if (_sucEnt.isEmpty || _sucSal.isEmpty || _mtv.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

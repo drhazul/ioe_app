@@ -19,6 +19,8 @@ class MermaItemTable extends StatelessWidget {
     this.showDescriptionColumn = true,
     this.showObservacionesColumn = true,
     this.showActionsColumn = true,
+    this.showEditAction = true,
+    this.showDeleteAction = true,
   });
 
   final List<MermaDetalleModel> items;
@@ -31,11 +33,14 @@ class MermaItemTable extends StatelessWidget {
   final bool showDescriptionColumn;
   final bool showObservacionesColumn;
   final bool showActionsColumn;
+  final bool showEditAction;
+  final bool showDeleteAction;
 
   @override
   Widget build(BuildContext context) {
     final showEvidence = showEvidenceColumn || readOnly;
-    final showActions = showActionsColumn && !readOnly;
+    final showActions =
+        showActionsColumn && !readOnly && (showEditAction || showDeleteAction);
     if (items.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(20),
@@ -94,18 +99,20 @@ class MermaItemTable extends StatelessWidget {
                     DataCell(
                       Row(
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit, size: 18),
-                            onPressed: onEdit == null
-                                ? null
-                                : () => onEdit!(item),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete, size: 18),
-                            onPressed: onDelete == null
-                                ? null
-                                : () => onDelete!(item),
-                          ),
+                          if (showEditAction)
+                            IconButton(
+                              icon: const Icon(Icons.edit, size: 18),
+                              onPressed: onEdit == null
+                                  ? null
+                                  : () => onEdit!(item),
+                            ),
+                          if (showDeleteAction)
+                            IconButton(
+                              icon: const Icon(Icons.delete, size: 18),
+                              onPressed: onDelete == null
+                                  ? null
+                                  : () => onDelete!(item),
+                            ),
                         ],
                       ),
                     ),

@@ -13,7 +13,6 @@ enum _UsersViewMode {
   sucursal,
   departamento,
 }
-
 class UsersPage extends ConsumerStatefulWidget {
   const UsersPage({super.key});
 
@@ -28,23 +27,25 @@ class _UsersPageState extends ConsumerState<UsersPage> {
 
   @override
   Widget build(BuildContext context) {
-    final usersAsync = ref.watch(usersListProvider);
+    final usersAsync = ref.watch(administrativeUsersListProvider);
+    final permissions = ref.watch(usersCrudPermissionProvider).valueOrNull;
+    final canAdminister = ref.watch(usersAdminCapabilityProvider).valueOrNull == true;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Usuarios'),
         actions: [
           IconButton(
-            onPressed: () => ref.invalidate(usersListProvider),
+            onPressed: () => ref.invalidate(administrativeUsersListProvider),
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar',
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: canAdminister && permissions?.canCreate == true ? FloatingActionButton(
         onPressed: () => context.go('/masterdata/users/new'),
         child: const Icon(Icons.add),
-      ),
+      ) : null,
       body: usersAsync.when(
         data: (users) => _UsersContent(
           users: users,
@@ -110,6 +111,7 @@ class _UsersContent extends StatelessWidget {
               SizedBox(
                 width: 260,
                 child: DropdownButtonFormField<_UsersViewMode>(
+                  isExpanded: true,
                   initialValue: viewMode,
                   decoration: const InputDecoration(labelText: 'Visualización'),
                   items: const [
@@ -134,13 +136,14 @@ class _UsersContent extends StatelessWidget {
               SizedBox(
                 width: 260,
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: effectiveSuc,
                   decoration: const InputDecoration(labelText: 'Filtro sucursal'),
                   items: sucOptions
                       .map(
                         (option) => DropdownMenuItem<String>(
                           value: option.value,
-                          child: Text(option.label),
+                          child: Text(option.label, overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),
@@ -152,6 +155,7 @@ class _UsersContent extends StatelessWidget {
               SizedBox(
                 width: 280,
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: effectiveDepto,
                   decoration: const InputDecoration(
                     labelText: 'Filtro departamento',
@@ -160,7 +164,7 @@ class _UsersContent extends StatelessWidget {
                       .map(
                         (option) => DropdownMenuItem<String>(
                           value: option.value,
-                          child: Text(option.label),
+                          child: Text(option.label, overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),
@@ -175,8 +179,8 @@ class _UsersContent extends StatelessWidget {
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(usersListProvider);
-              await ref.read(usersListProvider.future);
+              ref.invalidate(administrativeUsersListProvider);
+              await ref.read(administrativeUsersListProvider.future);
             },
             child: rows.isEmpty
                 ? ListView(
@@ -394,11 +398,13 @@ class _UserTile extends StatelessWidget {
           children: [
             IconButton(
               icon: const Icon(Icons.edit),
-              onPressed: () => context.go('/masterdata/users/${user.id}'),
+              onPressed: ref.watch(usersAdminCapabilityProvider).valueOrNull == true && ref.watch(usersCrudPermissionProvider).valueOrNull?.canUpdate == true
+                  ? () => context.go('/masterdata/users/${user.id}') : null,
             ),
             IconButton(
               icon: const Icon(Icons.delete),
-              onPressed: () => _confirmDelete(context),
+              onPressed: ref.watch(usersAdminCapabilityProvider).valueOrNull == true && ref.watch(usersCrudPermissionProvider).valueOrNull?.canDelete == true
+                  ? () => _confirmDelete(context) : null,
             ),
           ],
         ),
@@ -430,7 +436,7 @@ class _UserTile extends StatelessWidget {
 
     try {
       await ref.read(usersApiProvider).deleteUser(user.id);
-      ref.invalidate(usersListProvider);
+      ref.invalidate(administrativeUsersListProvider);
       if (!context.mounted) return;
       ScaffoldMessenger.of(
         context,

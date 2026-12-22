@@ -2,10 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
 
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'ref_detalle_models.dart';
 import 'ref_detalle_providers.dart';
 
-class RefDetallePage extends ConsumerStatefulWidget {
+final refDetalleCrudProvider = effectiveFrontCrudPermissionProvider(
+  const EffectiveFrontCrudQuery(frontCode: 'PV_CAJAS', backendCode: 'refdetalle'),
+);
+
+class RefDetallePage extends ConsumerWidget {
   const RefDetallePage({
     super.key,
     required this.args,
@@ -14,10 +20,38 @@ class RefDetallePage extends ConsumerStatefulWidget {
   final RefDetallePageArgs args;
 
   @override
-  ConsumerState<RefDetallePage> createState() => _RefDetallePageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(refDetalleCrudProvider);
+    final crud = access.asData?.value;
+    if (crud != null && crud.canRead) {
+      return _RefDetalleBody(args: args, crud: crud);
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Referencias de pago')),
+      body: Center(
+        child: access.when(
+          data: (_) => const Text('Sin permiso de lectura de referencias'),
+          loading: () => const CircularProgressIndicator(),
+          error: (_, _) => TextButton(
+            onPressed: () => ref.invalidate(refDetalleCrudProvider),
+            child: const Text('Reintentar consulta de permisos'),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _RefDetallePageState extends ConsumerState<RefDetallePage> {
+class _RefDetalleBody extends ConsumerStatefulWidget {
+  const _RefDetalleBody({required this.args, required this.crud});
+  final RefDetallePageArgs args;
+  final EffectiveFrontCrudPermission crud;
+
+  @override
+  ConsumerState<_RefDetalleBody> createState() => _RefDetallePageState();
+}
+
+class _RefDetallePageState extends ConsumerState<_RefDetalleBody> {
   late final TextEditingController _imptCtrl;
   late final TextEditingController _idrefCtrl;
   late final TextEditingController _searchCtrl;
@@ -128,7 +162,7 @@ class _RefDetallePageState extends ConsumerState<RefDetallePage> {
                     runSpacing: 10,
                     children: [
                       FilledButton.icon(
-                        onPressed: canWork ? _crearRef : null,
+                        onPressed: canWork && widget.crud.canCreate ? _crearRef : null,
                         icon: _creating
                             ? const SizedBox(
                                 width: 14,
@@ -139,7 +173,7 @@ class _RefDetallePageState extends ConsumerState<RefDetallePage> {
                         label: const Text('Crear Ref.'),
                       ),
                       OutlinedButton.icon(
-                        onPressed: canWork && _selected != null
+                        onPressed: canWork && widget.crud.canDelete && _selected != null
                             ? _eliminarSeleccionada
                             : null,
                         icon: _deleting
@@ -152,7 +186,7 @@ class _RefDetallePageState extends ConsumerState<RefDetallePage> {
                         label: const Text('Eliminar seleccionada'),
                       ),
                       FilledButton.icon(
-                        onPressed: canWork && _selected != null
+                        onPressed: canWork && widget.crud.canUpdate && _selected != null
                             ? _seleccionarGuardar
                             : null,
                         icon: _assigning

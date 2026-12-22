@@ -1,3 +1,5 @@
+export '../../operador_caja.dart';
+
 class CajaGeneralFiltros {
   const CajaGeneralFiltros({
     required this.suc,

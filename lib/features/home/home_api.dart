@@ -10,6 +10,6 @@ class HomeApi {
     final res = await dio.get('/access/me/front-menu');
     final data = Map<String, dynamic>.from(res.data as Map);
     final list = (data['data'] as List<dynamic>);
-    return HomeModulesResponse.fromMenu(list);
+    return HomeModulesResponse.fromMenu(list, isAdmin: data['isAdmin'] == true);
   }
 }

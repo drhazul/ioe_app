@@ -8,10 +8,10 @@ class DatCatUsoApi {
   final Storage storage;
   DatCatUsoApi(this.dio, this.storage);
 
-  Future<List<DatCatUsoModel>> fetchUsos() async {
+  Future<List<DatCatUsoModel>> fetchUsos(String front) async {
     final token = await storage.getAccessToken();
     final res = await dio.get(
-      '/datcatuso',
+      '/datcatuso/consulta/$front',
       queryParameters: {'_': DateTime.now().millisecondsSinceEpoch},
       options: token == null || token.isEmpty
           ? null

@@ -20,6 +20,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../etiqueta/ticket_ords_legacy_layout.dart';
+import 'ordenes_trabajo_crud_policy.dart';
 import 'ordenes_trabajo_models.dart';
 import 'ordenes_trabajo_providers.dart';
 
@@ -34,6 +35,16 @@ class OrdenesTrabajoPage extends ConsumerStatefulWidget {
   final OrdenesTrabajoPanelMode panelMode;
   final OrdenesTrabajoInitialAction? initialAction;
   final bool isReportesTaller;
+
+  String get sucursalFrontCode {
+    if (isReportesTaller) return 'DAT_JAO_REP';
+    return switch (panelMode) {
+      OrdenesTrabajoPanelMode.estado => 'DAT_JAO_ORD_ESTADO',
+      OrdenesTrabajoPanelMode.entregadas => 'DAT_JAO_ORD_ENTREGADAS',
+      OrdenesTrabajoPanelMode.operativo || OrdenesTrabajoPanelMode.anulados =>
+        'DAT_JAO_ORD',
+    };
+  }
 
   @override
   ConsumerState<OrdenesTrabajoPage> createState() => _OrdenesTrabajoPageState();
@@ -279,6 +290,101 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
+    if (widget.isReportesTaller) {
+      final permission = ref.watch(ordenesTrabajoReportCrudPermissionProvider);
+      if (permission.isLoading) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (permission.hasError || permission.valueOrNull?.canRead != true) {
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Regresar',
+              onPressed: () => context.go('/'),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            title: const Text('Reportes de Taller'),
+          ),
+          body: const Center(
+            child: Text(
+              'No tienes permiso de lectura para Reportes de Taller.',
+            ),
+          ),
+        );
+      }
+    }
+
+    if (!widget.isReportesTaller &&
+        widget.panelMode == OrdenesTrabajoPanelMode.estado) {
+      final permission = ref.watch(ordenesTrabajoEstadoCrudPermissionProvider);
+      if (permission.isLoading) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (permission.hasError || permission.valueOrNull?.canRead != true) {
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Regresar',
+              onPressed: () => context.go('/'),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            title: const Text('Consulta Estado'),
+          ),
+          body: const Center(
+            child: Text(
+              'No tienes permiso de lectura para Consulta Estado de Órdenes.',
+            ),
+          ),
+        );
+      }
+    }
+
+    if (!widget.isReportesTaller &&
+        (widget.panelMode == OrdenesTrabajoPanelMode.operativo ||
+            widget.panelMode == OrdenesTrabajoPanelMode.anulados)) {
+      final permission = ref.watch(ordenesTrabajoCrudPermissionProvider);
+      if (permission.isLoading) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (permission.hasError || permission.valueOrNull?.canRead != true) {
+        return Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Regresar',
+              onPressed: () => context.go('/'),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            title: const Text('Órdenes de Trabajo'),
+          ),
+          body: const Center(
+            child: Text(
+              'No tienes permiso de lectura para Órdenes de Trabajo.',
+            ),
+          ),
+        );
+      }
+    }
+
+    if (!widget.isReportesTaller &&
+        widget.panelMode == OrdenesTrabajoPanelMode.entregadas) {
+      final permission = ref.watch(
+        ordenesTrabajoEntregadasCrudPermissionProvider,
+      );
+      if (permission.isLoading) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (permission.hasError || permission.valueOrNull?.canRead != true) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Órdenes entregadas')),
+          body: const Center(
+            child: Text(
+              'No tienes permiso de lectura para Órdenes Entregadas.',
+            ),
+          ),
+        );
+      }
+    }
+
     ref.listen<OrdenesTrabajoFilter>(_filterProvider, (previous, next) {
       final previousIord = (previous?.iord ?? '').trim();
       final nextIord = (next.iord ?? '').trim();
@@ -339,17 +445,18 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                 label: const Text('Descargar Excel'),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: TextButton.icon(
-              onPressed: panelData == null
-                  ? null
-                  : () => _showOpcionesTrabajoDialog(selectedItem, panelData),
-              style: _appBarActionButtonStyle(),
-              icon: const Icon(Icons.widgets_outlined),
-              label: const Text('Opciones de Trabajo'),
+          if (!widget.isReportesTaller)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: TextButton.icon(
+                onPressed: panelData == null
+                    ? null
+                    : () => _showOpcionesTrabajoDialog(selectedItem, panelData),
+                style: _appBarActionButtonStyle(),
+                icon: const Icon(Icons.widgets_outlined),
+                label: const Text('Opciones de Trabajo'),
+              ),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: TextButton.icon(
@@ -391,8 +498,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
               child: panelAsync.when(
                 skipLoadingOnRefresh: true,
                 skipLoadingOnReload: true,
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => _buildPanelLoadError(error),
                 data: (panel) => Padding(
                   padding: const EdgeInsets.all(16),
@@ -780,6 +886,36 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     _initialActionHandled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      if (initialAction == OrdenesTrabajoInitialAction.entregar &&
+          !await _canUseEntregar(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para entregar órdenes.');
+        return;
+      }
+      if (initialAction == OrdenesTrabajoInitialAction.regresarTienda &&
+          !await _canUseRegresarTienda(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para recibir en tienda.');
+        return;
+      }
+      if (initialAction == OrdenesTrabajoInitialAction.asignar &&
+          !await _canUseAsignar(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para asignar órdenes.');
+        return;
+      }
+      if (initialAction == OrdenesTrabajoInitialAction.recibir &&
+          !await _canUseRecibir(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para recibir órdenes.');
+        return;
+      }
+      if (initialAction == OrdenesTrabajoInitialAction.enviar &&
+          !await _canUseEnviar(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para enviar órdenes.');
+        return;
+      }
+      if (initialAction == OrdenesTrabajoInitialAction.trabajoTerminado &&
+          !await _canUseTrabajoTerminado(requireUpdate: false)) {
+        _showError('No tienes permiso de lectura para trabajo terminado.');
+        return;
+      }
       if (!_canLaunchInitialAction(initialAction, panel)) {
         _showError(
           'Tu usuario no tiene acceso a la opcion ${_initialActionLabel(initialAction)}.',
@@ -808,6 +944,72 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           break;
       }
     });
+  }
+
+  Future<bool> _canUseTrabajoTerminado({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoTerminadoCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUseEnviar({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoEnviarCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUseRecibir({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoRecibirCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUseAsignar({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoAsignarCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUseRegresarTienda({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoRegresarTiendaCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUseEntregar({required bool requireUpdate}) async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoEntregarCrudPermissionProvider.future,
+      );
+      return permission.canRead && (!requireUpdate || permission.canUpdate);
+    } catch (_) {
+      return false;
+    }
   }
 
   bool _canLaunchInitialAction(
@@ -851,17 +1053,33 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
 
   List<_OrdenTrabajoToolbarAction> _buildToolbarActions(
     OrdenTrabajoItem? selected,
-    OrdenTrabajoPanelResponse? panel,
-  ) {
+    OrdenTrabajoPanelResponse? panel, {
+    required bool canTrabajoTerminado,
+    required bool canEnviar,
+    required bool canRecibir,
+    required bool canAsignar,
+    required bool canRegresarTienda,
+    required bool canEntregar,
+  }) {
+    if (widget.isReportesTaller) return const <_OrdenTrabajoToolbarAction>[];
     final selectedCount = _selectedIords.length;
     final hasSelection = selectedCount > 0;
     final hasSingleSelection = selectedCount == 1 && selected != null;
     final allowedActions = panel?.allowedActions ?? const <String>{};
     final isAnalistaOrd =
         panel?.roleCode.trim().toUpperCase() == 'ANALISTA_ORD';
-    bool can(String action) => isAnalistaOrd
-        ? allowedActions.contains(action)
-        : _isAdmin || allowedActions.contains(action);
+    bool can(String action) {
+      if (action == 'TRABAJO_TERMINADO' && !canTrabajoTerminado) return false;
+      if (action == 'ENVIAR' && !canEnviar) return false;
+      if (action == 'SCAN_RECIBIR' && !canRecibir) return false;
+      if (action == 'ASIGNAR' && !canAsignar) return false;
+      if (action == 'REGRESAR_TIENDA' && !canRegresarTienda) return false;
+      if (action == 'SCAN_ENTREGAR' && !canEntregar) return false;
+      return isAnalistaOrd
+          ? allowedActions.contains(action)
+          : _isAdmin || allowedActions.contains(action);
+    }
+
     final actions = <_OrdenTrabajoToolbarAction>[];
 
     void addAction({
@@ -1031,7 +1249,25 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     OrdenTrabajoItem? selected,
     OrdenTrabajoPanelResponse? panel,
   ) async {
-    final actions = _buildToolbarActions(selected, panel);
+    if (widget.isReportesTaller) return;
+    final canTrabajoTerminado = await _canUseTrabajoTerminado(
+      requireUpdate: true,
+    );
+    final canEnviar = await _canUseEnviar(requireUpdate: true);
+    final canRecibir = await _canUseRecibir(requireUpdate: true);
+    final canAsignar = await _canUseAsignar(requireUpdate: true);
+    final canRegresarTienda = await _canUseRegresarTienda(requireUpdate: true);
+    final canEntregar = await _canUseEntregar(requireUpdate: true);
+    final actions = _buildToolbarActions(
+      selected,
+      panel,
+      canTrabajoTerminado: canTrabajoTerminado,
+      canEnviar: canEnviar,
+      canRecibir: canRecibir,
+      canAsignar: canAsignar,
+      canRegresarTienda: canRegresarTienda,
+      canEntregar: canEntregar,
+    );
     if (!mounted || !context.mounted) return;
     await showDialog<void>(
       context: context,
@@ -1157,9 +1393,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         panel.showFlowHistoryDetails &&
         selectedFlow != null &&
         selectedFlow.isNotEmpty;
-    final showFlowDuration =
-        showFlowMovementActor &&
-        selectedFlow.isNotEmpty;
+    final showFlowDuration = showFlowMovementActor && selectedFlow.isNotEmpty;
     final compactJefeEstadoTable = showFlowMovementActor;
     final deferMessage = _deferredLoadMessage(currentFilter);
     if (deferMessage != null) {
@@ -2870,19 +3104,11 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     OrdenTrabajoPanelResponse panel,
   ) {
     final currentSuc = (_selectedFilterSuc ?? '').trim().toUpperCase();
-    final allowedSucs = panel.allowedSucs
-        .map((item) => item.trim().toUpperCase())
-        .where((item) => item.isNotEmpty)
-        .toSet();
-    final filtered = _isAdmin || allowedSucs.isEmpty
-        ? _sucursalOptions
-        : _sucursalOptions
-              .where(
-                (item) => allowedSucs.contains(item.suc.trim().toUpperCase()),
-              )
-              .toList(growable: false);
+    final filtered = panel.visibleSucursalOptions(_sucursalOptions);
     if (filtered.isNotEmpty) return filtered;
-    if (currentSuc.isEmpty) return const <OrdenTrabajoSucursalOption>[];
+    if (currentSuc.isEmpty || !panel.allowsSucursal(currentSuc)) {
+      return const <OrdenTrabajoSucursalOption>[];
+    }
     return <OrdenTrabajoSucursalOption>[
       OrdenTrabajoSucursalOption(suc: currentSuc, label: currentSuc, desc: ''),
     ];
@@ -2914,7 +3140,9 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     _loadingSucursalOptions = true;
     try {
       final items = [
-        ...await ref.read(ordenesTrabajoApiProvider).fetchSucursales(),
+        ...await ref
+            .read(ordenesTrabajoApiProvider)
+            .fetchSucursales(frontCode: widget.sucursalFrontCode),
       ];
       if (!mounted) return;
       items.sort(
@@ -2957,7 +3185,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     try {
       final items = await ref
           .read(ordenesTrabajoApiProvider)
-          .fetchAsignarColaboradores(suc);
+          .fetchAsignarColaboradores(
+            suc,
+            context: OrdenesTrabajoColaboradoresContext.fromPanelMode(
+              widget.panelMode,
+              reportesTaller: widget.isReportesTaller,
+            ),
+          );
       if (!mounted) return;
       setState(() {
         _asignadoOptions = items;
@@ -2993,9 +3227,14 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     OrdenTrabajoPanelResponse? panel,
   ) async {
     try {
-      final detail = await ref
-          .read(ordenesTrabajoApiProvider)
-          .fetchDetail(iord);
+      final api = ref.read(ordenesTrabajoApiProvider);
+      final detail = widget.isReportesTaller
+          ? await api.fetchReportDetail(iord)
+          : widget.panelMode == OrdenesTrabajoPanelMode.estado
+          ? await api.fetchConsultaEstadoDetail(iord)
+          : widget.panelMode == OrdenesTrabajoPanelMode.entregadas
+          ? await api.fetchEntregadasDetail(iord)
+          : await api.fetchDetail(iord);
       if (!mounted) return;
       final header = detail.header;
       final laboratorios =
@@ -3039,17 +3278,36 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       const detailGridHeaderFontSize = 18.0;
       final isGarantiaPanel =
           widget.panelMode == OrdenesTrabajoPanelMode.entregadas;
+      final entregadasPermission = isGarantiaPanel
+          ? ref
+                .read(ordenesTrabajoEntregadasCrudPermissionProvider)
+                .asData
+                ?.value
+          : null;
       final allowedActions = panel?.allowedActions ?? const <String>{};
-      bool can(String action) => _isAdmin || allowedActions.contains(action);
+      bool can(String action) =>
+          !widget.isReportesTaller &&
+          (_isAdmin || allowedActions.contains(action));
       final canGarantiaPanelDetail = can('GARANTIA');
-      final canEditDetail = isGarantiaPanel
+      final operativo = widget.panelMode == OrdenesTrabajoPanelMode.operativo;
+      final permiso = operativo
+          ? ref.read(ordenesTrabajoCrudPermissionProvider).asData?.value
+          : null;
+      final soloLecturaOperativa =
+          operativo && (permiso?.canRead != true || permiso?.canUpdate != true);
+      final canEditDetail = widget.isReportesTaller || soloLecturaOperativa
+          ? false
+          : isGarantiaPanel
           ? canGarantiaPanelDetail
           : (_isAdmin || _canEditOrdDetail(panel?.roleCode ?? ''));
       final canManageTipoAndPrint = _canManageOrdTipoAndPrint(
         panel?.roleCode ?? '',
       );
       final isEstadoPanel = widget.panelMode == OrdenesTrabajoPanelMode.estado;
+      final allowsCambioMermaMutations =
+          widget.panelMode.allowsCambioMermaMutations;
       final isConsultaDetalle =
+          widget.isReportesTaller ||
           isEstadoPanel ||
           widget.panelMode == OrdenesTrabajoPanelMode.anulados ||
           !canEditDetail;
@@ -3059,17 +3317,28 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       final isFlowGarantiaPendiente = _isFlowStatus(flujoCode, 9.3);
       final showGarantiaBtn =
           isGarantiaPanel &&
+          entregadasPermission?.canRead == true &&
+          entregadasPermission?.canUpdate == true &&
           canGarantiaPanelDetail &&
           _isFlowStatus(flujoCode, 11);
       final showCambioMaterialBtn =
-          ((tipom == 1 && (isRegresoFlow || isEstadoPanel)) ||
-              (isSinFlujo && !isEstadoPanel)) &&
-          (can('CAMBIO_MATERIAL') || isEstadoPanel);
+          allowsCambioMermaMutations &&
+          ((tipom == 1 && isRegresoFlow) || isSinFlujo) &&
+          permiso != null &&
+          OrdenesTrabajoCrudPolicy.canPrepareCambioMerma(permiso) &&
+          can('CAMBIO_MATERIAL');
       final showMermaBtn =
-          tipom == 2 && ((isRegresoFlow && can('MERMA')) || isEstadoPanel);
+          allowsCambioMermaMutations &&
+          tipom == 2 &&
+          isRegresoFlow &&
+          permiso != null &&
+          OrdenesTrabajoCrudPolicy.canPrepareCambioMerma(permiso) &&
+          can('MERMA');
       final showAplicarMermaCambioBtn =
-          !isEstadoPanel &&
+          allowsCambioMermaMutations &&
           isFlowGarantiaPendiente &&
+          permiso != null &&
+          OrdenesTrabajoCrudPolicy.canApplyCambioMerma(permiso) &&
           (can('CAMBIO_MATERIAL') || can('MERMA'));
       final firmaClienteBase64 = _normalizeBase64Data(detail.firmaCliente);
       final showEntregaEvidenceBtn =
@@ -3189,7 +3458,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                         spacing: 12,
                         runSpacing: 10,
                         children: [
-                          if (canManageTipoAndPrint)
+                          if (canManageTipoAndPrint && !soloLecturaOperativa)
                             SizedBox(
                               width: 180,
                               child: isConsultaDetalle
@@ -4434,6 +4703,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doEnviar() async {
+    if (!await _canUseEnviar(requireUpdate: true)) {
+      _showError('No tienes permiso para enviar órdenes.');
+      return;
+    }
     final selectedIords = _selectedIords.toList(growable: false);
     if (selectedIords.isNotEmpty) {
       await _doEnviarSeleccionados(selectedIords);
@@ -4443,6 +4716,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doAsignar() async {
+    if (!await _canUseAsignar(requireUpdate: true)) {
+      _showError('No tienes permiso para asignar órdenes.');
+      return;
+    }
     final selectedIords = _selectedIords.toList(growable: false);
     if (selectedIords.isNotEmpty) {
       await _doAsignarSeleccionados(selectedIords);
@@ -4470,6 +4747,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doRegresarTienda() async {
+    if (!await _canUseRegresarTienda(requireUpdate: true)) {
+      _showError('No tienes permiso para recibir en tienda.');
+      return;
+    }
     final selectedIords = _selectedIords.toList(growable: false);
     if (selectedIords.isNotEmpty) {
       await _doRegresarTiendaSeleccionados(selectedIords);
@@ -4543,6 +4824,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doEnviarSeleccionados(List<String> iords) async {
+    if (!await _canUseEnviar(requireUpdate: true)) return;
     if (iords.isEmpty) return;
     final confirm = await _confirmEnviarAmaqBisel(iords.length);
     if (confirm != true) return;
@@ -4553,6 +4835,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doAsignarSeleccionados(List<String> iords) async {
+    if (!await _canUseAsignar(requireUpdate: true)) return;
     if (iords.isEmpty) return;
     final panel = ref.read(_panelProvider).valueOrNull;
     if (panel == null) {
@@ -4731,6 +5014,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doRecibirSeleccionados(List<String> iords) async {
+    if (!await _canUseRecibir(requireUpdate: true)) return;
     if (iords.isEmpty) return;
     final confirm = await _confirmRecibirATaller(iords.length);
     if (confirm != true) return;
@@ -4741,6 +5025,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doEntregarSeleccionados(List<String> iords) async {
+    if (!await _canUseEntregar(requireUpdate: true)) return;
     if (iords.isEmpty) return;
     final confirm = await _confirmEntregarCliente(iords.length);
     if (confirm != true) return;
@@ -4752,6 +5037,12 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
 
   Future<void> _doTrabajoTerminadoSeleccionados(List<String> iords) async {
     if (iords.isEmpty) return;
+    if (!await _canUseTrabajoTerminado(requireUpdate: true)) {
+      _showError(
+        'No tienes permiso para actualizar órdenes por trabajo terminado.',
+      );
+      return;
+    }
     final confirm = await _confirmTrabajoTerminado(iords.length);
     if (confirm != true) return;
     await _executeAction(
@@ -4776,6 +5067,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doRegresarTiendaSeleccionados(List<String> iords) async {
+    if (!await _canUseRegresarTienda(requireUpdate: true)) return;
     if (iords.isEmpty) return;
     final confirm = await _confirmRegresarTienda(iords.length);
     if (confirm != true) return;
@@ -4784,8 +5076,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     );
   }
 
-  Future<void> _showEnviarRelacionDialog() {
-    return _showRelacionDialog(
+  Future<void> _showEnviarRelacionDialog() async {
+    if (!await _canUseEnviar(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para enviar órdenes.');
+      return;
+    }
+    final canUpdate = await _canUseEnviar(requireUpdate: true);
+    await _showRelacionDialog(
       _RelacionDialogConfig(
         title: 'ORDs: Enviar a taller',
         helperText:
@@ -4797,6 +5094,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             'No se pudo validar la ORD. Debe estar en estatus 3 y tener laboratorio asignado.',
         executeFallbackError: 'No se pudo enviar las ORDs.',
         relacionProvider: ordenesTrabajoEnviarRelacionProvider,
+        canSubmit: canUpdate,
         validateOrd: (code) => ref
             .read(ordenesTrabajoApiProvider)
             .validarOrdEnviar(code, suc: _resolveRequestedSucForOps()),
@@ -4807,8 +5105,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     );
   }
 
-  Future<void> _showRecibirRelacionDialog() {
-    return _showRelacionDialog(
+  Future<void> _showRecibirRelacionDialog() async {
+    if (!await _canUseRecibir(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para recibir órdenes.');
+      return;
+    }
+    final canUpdate = await _canUseRecibir(requireUpdate: true);
+    await _showRelacionDialog(
       _RelacionDialogConfig(
         title: 'ORDs: Recibir en taller',
         helperText:
@@ -4820,6 +5123,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             'No se pudo validar la ORD. Debe estar en estatus 5 (interno) o 9 (externo).',
         executeFallbackError: 'No se pudo recibir las ORDs en taller.',
         relacionProvider: ordenesTrabajoRecibirRelacionProvider,
+        canSubmit: canUpdate,
         validateOrd: (code) => ref
             .read(ordenesTrabajoApiProvider)
             .validarOrdRecibir(code, suc: _resolveRequestedSucForOps()),
@@ -4830,8 +5134,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     );
   }
 
-  Future<void> _showEntregarRelacionDialog() {
-    return _showRelacionDialog(
+  Future<void> _showEntregarRelacionDialog() async {
+    if (!await _canUseEntregar(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para entregar órdenes.');
+      return;
+    }
+    final canUpdate = await _canUseEntregar(requireUpdate: true);
+    await _showRelacionDialog(
       _RelacionDialogConfig(
         title: 'ORDs: Entregar a cliente',
         helperText:
@@ -4843,6 +5152,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             'No se pudo validar la ORD. Debe estar en estatus 10.',
         executeFallbackError: 'No se pudo entregar las ORDs a cliente.',
         relacionProvider: ordenesTrabajoEntregarRelacionProvider,
+        canSubmit: canUpdate,
         validateOrd: (code) => ref
             .read(ordenesTrabajoApiProvider)
             .validarOrdEntregar(code, suc: _resolveRequestedSucForOps()),
@@ -4853,8 +5163,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     );
   }
 
-  Future<void> _showTrabajoTerminadoRelacionDialog() {
-    return _showRelacionDialog(
+  Future<void> _showTrabajoTerminadoRelacionDialog() async {
+    if (!await _canUseTrabajoTerminado(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para trabajo terminado.');
+      return;
+    }
+    final canUpdate = await _canUseTrabajoTerminado(requireUpdate: true);
+    await _showRelacionDialog(
       _RelacionDialogConfig(
         title: 'ORDs: Trabajo terminado',
         helperText:
@@ -4866,6 +5181,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             'No se pudo validar la ORD. Debe estar en estatus 8.',
         executeFallbackError: 'No se pudo marcar trabajo terminado.',
         relacionProvider: ordenesTrabajoTrabajoTerminadoRelacionProvider,
+        canSubmit: canUpdate,
         validateOrd: (code) => ref
             .read(ordenesTrabajoApiProvider)
             .validarOrdTrabajoTerminado(
@@ -4883,8 +5199,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     return _showRelacionDialogIncidencia();
   }
 
-  Future<void> _showRegresarTiendaRelacionDialog() {
-    return _showRelacionDialog(
+  Future<void> _showRegresarTiendaRelacionDialog() async {
+    if (!await _canUseRegresarTienda(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para recibir en tienda.');
+      return;
+    }
+    final canUpdate = await _canUseRegresarTienda(requireUpdate: true);
+    await _showRelacionDialog(
       _RelacionDialogConfig(
         title: 'ORDs: Recibir en tienda',
         helperText:
@@ -4896,6 +5217,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
             'No se pudo validar la ORD. Debe estar en estatus 9.',
         executeFallbackError: 'No se pudo recibir las ORDs en tienda.',
         relacionProvider: ordenesTrabajoRegresarTiendaRelacionProvider,
+        canSubmit: canUpdate,
         validateOrd: (code) => ref
             .read(ordenesTrabajoApiProvider)
             .validarOrdRegresarTienda(code, suc: _resolveRequestedSucForOps()),
@@ -4907,6 +5229,11 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _showAsignarRelacionDialog() async {
+    if (!await _canUseAsignar(requireUpdate: false)) {
+      _showError('No tienes permiso de lectura para asignar órdenes.');
+      return;
+    }
+    final canUpdate = await _canUseAsignar(requireUpdate: true);
     _ordEnviarCtrl.clear();
     var processing = false;
     var loadingCollaborators = false;
@@ -4971,7 +5298,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       try {
         final items = await ref
             .read(ordenesTrabajoApiProvider)
-            .fetchAsignarColaboradores(nextSuc);
+            .fetchAsignarColaboradores(nextSuc, paraAsignacion: true);
         if (!dialogNavigator.mounted) return;
         setDialogState(() {
           colaboradorSuc = nextSuc;
@@ -5059,7 +5386,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       required WidgetRef dialogRef,
       required StateSetter setDialogState,
     }) async {
-      if (processing) return;
+      if (processing || !await _canUseAsignar(requireUpdate: true)) return;
       final relaciones = dialogRef.read(ordenesTrabajoAsignarRelacionProvider);
       if (relaciones.isEmpty) {
         _showError('No hay ORDs relacionadas para asignar.');
@@ -5116,6 +5443,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       }
     }
 
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -5366,7 +5694,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                   child: const Text('Cerrar'),
                 ),
                 ElevatedButton.icon(
-                  onPressed: processing || relaciones.isEmpty
+                  onPressed: processing || !canUpdate || relaciones.isEmpty
                       ? null
                       : () => executeAsignar(
                           dialogContext: dialogContext,
@@ -5432,6 +5760,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       required StateSetter setDialogState,
     }) async {
       if (processing) return;
+      if (!config.canSubmit) {
+        _showError(config.executeFallbackError);
+        return;
+      }
       final relaciones = dialogRef.read(config.relacionProvider);
       if (relaciones.isEmpty) {
         _showError(config.emptySubmitError);
@@ -5643,7 +5975,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                   child: const Text('Cerrar'),
                 ),
                 ElevatedButton.icon(
-                  onPressed: processing || relaciones.isEmpty
+                  onPressed:
+                      processing || relaciones.isEmpty || !config.canSubmit
                       ? null
                       : () => ejecutarRelacionadas(
                           dialogContext: dialogContext,
@@ -5979,11 +6312,16 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     bool validateCurrentFlow = true,
     bool confirmRequired = true,
   }) async {
+    final permission = ref
+        .read(ordenesTrabajoEntregadasCrudPermissionProvider)
+        .asData
+        ?.value;
+    if (permission?.canRead != true || permission?.canUpdate != true) return;
     if (validateCurrentFlow) {
       try {
         final detail = await ref
             .read(ordenesTrabajoApiProvider)
-            .fetchDetail(iord);
+            .fetchEntregadasDetail(iord);
         final flujoCode = _textOf(detail.header['ESTSEGU']);
         if (!_isFlowStatus(flujoCode, 11)) {
           _showError(
@@ -6029,6 +6367,13 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _showAplicarMermaCambioDialog(String iord) async {
+    final crudPermission = await ref.read(
+      ordenesTrabajoCrudPermissionProvider.future,
+    );
+    if (!OrdenesTrabajoCrudPolicy.canApplyCambioMerma(crudPermission)) {
+      _showError('No tienes permiso para actualizar órdenes de trabajo.');
+      return;
+    }
     final api = ref.read(ordenesTrabajoApiProvider);
     final detail = await api.fetchDetail(iord);
     if (!mounted) return;
@@ -6237,6 +6582,14 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     required String iord,
     required _OrdCambioMermaMode mode,
   }) async {
+    if (widget.panelMode == OrdenesTrabajoPanelMode.estado) return;
+    final crudPermission = await ref.read(
+      ordenesTrabajoCrudPermissionProvider.future,
+    );
+    if (!OrdenesTrabajoCrudPolicy.canRead(crudPermission)) {
+      _showError('No tienes permiso de lectura para Órdenes de Trabajo.');
+      return;
+    }
     final api = ref.read(ordenesTrabajoApiProvider);
     final detail = await api.fetchDetail(iord);
     if (!mounted) return;
@@ -6328,6 +6681,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
       try {
         mermaColaboradores = await api.fetchAsignarColaboradores(
           sucColaborador,
+          context: OrdenesTrabajoColaboradoresContext.fromPanelMode(
+            widget.panelMode,
+            reportesTaller: widget.isReportesTaller,
+          ),
         );
       } catch (_) {
         mermaColaboradores = const <OrdenTrabajoColaboradorOption>[];
@@ -6421,7 +6778,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     double? selectedCtdCM = normalizeCtdCMValue(_toNum(original['CTD_C_M']));
     if (selectedCtdCM == null || !initialCtdCMOptions.contains(selectedCtdCM)) {
       final originalCtd = normalizeCtdCMValue(_toNum(original['CTD']));
-      selectedCtdCM = originalCtd != null && initialCtdCMOptions.contains(originalCtd)
+      selectedCtdCM =
+          originalCtd != null && initialCtdCMOptions.contains(originalCtd)
           ? originalCtd
           : initialCtdCMOptions.first;
     }
@@ -6515,19 +6873,33 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
               hasStagingRecord &&
               cmContext.selCtrlOrd != null &&
               cmContext.selCtrlOrd != 0;
+          final canPrepareCrud = OrdenesTrabajoCrudPolicy.canPrepareCambioMerma(
+            crudPermission,
+          );
+          final canUpdateCrud = OrdenesTrabajoCrudPolicy.canUpdate(
+            crudPermission,
+          );
+          final canFinalizeCrud =
+              OrdenesTrabajoCrudPolicy.canFinalizeCambioMerma(crudPermission);
+          final canCancelCrud = OrdenesTrabajoCrudPolicy.canCancelCambioMerma(
+            crudPermission,
+          );
           final canCreateDraftRecord =
               !isEstadoPanel &&
               !isCambioMermaAuthorizationRole &&
+              canPrepareCrud &&
               !hasStagingRecord &&
               !submitting;
           final editableCapture =
               !isEstadoPanel &&
+              canUpdateCrud &&
               hasPreparedCapture &&
               cmContext.editable &&
               !hasCreatedOrd &&
               !submitting;
           final canEditBaseFields =
               !isEstadoPanel &&
+              (hasStagingRecord ? canUpdateCrud : canPrepareCrud) &&
               !isCambioMermaAuthorizationRole &&
               !hasCreatedOrd &&
               !submitting &&
@@ -6538,6 +6910,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           final canRequestAuthorization =
               !isEstadoPanel &&
               !isCambioMermaAuthorizationRole &&
+              canPrepareCrud &&
               hasStagingRecord &&
               !hasCreatedOrd &&
               editableCapture &&
@@ -6545,6 +6918,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           final canAuthorizeCapture =
               !isEstadoPanel &&
               canAuthorizeCambioMerma &&
+              canFinalizeCrud &&
               hasStagingRecord &&
               !hasCreatedOrd &&
               cmContext.selCtrlOrd == 14 &&
@@ -6552,6 +6926,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           final canRetrabajoCapture =
               !isEstadoPanel &&
               canAuthorizeCambioMerma &&
+              canUpdateCrud &&
               hasStagingRecord &&
               !hasCreatedOrd &&
               cmContext.selCtrlOrd == 14 &&
@@ -6579,6 +6954,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
           final canCancelSolicitud =
               !isEstadoPanel &&
               canCancelByRole &&
+              canCancelCrud &&
               !hasCreatedOrd &&
               (mode == _OrdCambioMermaMode.cambioMaterial
                   ? isIncidenciaCambioFlow
@@ -7403,7 +7779,9 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
                             double? stock;
                             try {
                               final stockRows = await ref
-                                  .read(datArtApiProvider)
+                                  .read(
+                                    datArtConsumerApiProvider('DAT_JAO_ORD'),
+                                  )
                                   .fetchArticulos(
                                     suc: sucOrd,
                                     sucExact: true,
@@ -7810,8 +8188,8 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     final sphCtrl = TextEditingController();
     final cylCtrl = TextEditingController();
     final adicCtrl = TextEditingController();
-    final datArtApi = ref.read(datArtApiProvider);
-    final jrqApi = JrqApi(ref.read(dioProvider));
+    final datArtApi = ref.read(datArtConsumerApiProvider('DAT_JAO_ORD'));
+    final jrqApi = JrqApi(ref.read(dioProvider), front: 'DAT_JAO_ORD');
 
     var searchBy = 'DES';
     var loadingResults = false;
@@ -8241,6 +8619,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doScanRecibir() async {
+    if (!await _canUseRecibir(requireUpdate: true)) {
+      _showError('No tienes permiso para recibir órdenes.');
+      return;
+    }
     final selectedIords = _selectedIords.toList(growable: false);
     if (selectedIords.isNotEmpty) {
       await _doRecibirSeleccionados(selectedIords);
@@ -8250,6 +8632,10 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
   }
 
   Future<void> _doScanEntregar() async {
+    if (!await _canUseEntregar(requireUpdate: true)) {
+      _showError('No tienes permiso para entregar órdenes.');
+      return;
+    }
     final selectedIords = _selectedIords.toList(growable: false);
     if (selectedIords.isNotEmpty) {
       await _doEntregarSeleccionados(selectedIords);
@@ -8271,7 +8657,7 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
     try {
       final colaboradores = await ref
           .read(ordenesTrabajoApiProvider)
-          .fetchAsignarColaboradores(suc);
+          .fetchAsignarColaboradores(suc, paraAsignacion: true);
       if (!mounted) return null;
       if (colaboradores.isEmpty) {
         _showError('No hay colaboradores disponibles para la sucursal $suc.');
@@ -8565,6 +8951,32 @@ class _OrdenesTrabajoPageState extends ConsumerState<OrdenesTrabajoPage> {
         .toUpperCase();
     final suc = (payload['suc'] ?? '').toString().trim();
     final isAdmin = roleId == 1 || username == 'ADMIN';
+
+    if (widget.isReportesTaller ||
+        widget.panelMode == OrdenesTrabajoPanelMode.estado ||
+        widget.panelMode == OrdenesTrabajoPanelMode.operativo ||
+        widget.panelMode == OrdenesTrabajoPanelMode.anulados ||
+        widget.panelMode == OrdenesTrabajoPanelMode.entregadas) {
+      try {
+        final permission = widget.isReportesTaller
+            ? await ref.read(ordenesTrabajoReportCrudPermissionProvider.future)
+            : (widget.panelMode == OrdenesTrabajoPanelMode.operativo ||
+                  widget.panelMode == OrdenesTrabajoPanelMode.anulados)
+            ? await ref.read(ordenesTrabajoCrudPermissionProvider.future)
+            : widget.panelMode == OrdenesTrabajoPanelMode.entregadas
+            ? await ref.read(
+                ordenesTrabajoEntregadasCrudPermissionProvider.future,
+              )
+            : await ref.read(ordenesTrabajoEstadoCrudPermissionProvider.future);
+        if (!permission.canRead) {
+          if (mounted) setState(() => _contextReady = true);
+          return;
+        }
+      } catch (_) {
+        if (mounted) setState(() => _contextReady = true);
+        return;
+      }
+    }
 
     if (!mounted) return;
     final currentFilter = ref.read(_filterProvider);
@@ -9214,6 +9626,7 @@ class _RelacionDialogConfig {
     required this.validateOrd,
     required this.executeLote,
     required this.confirmAction,
+    this.canSubmit = true,
   });
 
   final String title;
@@ -9229,6 +9642,7 @@ class _RelacionDialogConfig {
   final Future<OrdenTrabajoActionResult> Function(List<String> iords)
   executeLote;
   final Future<bool?> Function(int total) confirmAction;
+  final bool canSubmit;
 }
 
 class _OrdenTrabajoToolbarAction {

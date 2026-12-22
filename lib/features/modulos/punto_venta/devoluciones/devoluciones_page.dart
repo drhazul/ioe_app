@@ -1,11 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:ioe_app/core/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/features/masterdata/access/access_permission_refresh.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/admin_opv_selector.dart';
 
@@ -24,11 +22,15 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
   final _sucCtrl = TextEditingController();
   final _opvCtrl = TextEditingController();
 
-  int? _roleId;
-  String? _username;
+  bool _isAdmin = false;
+  bool _canCreate = false;
+  bool _canUpdate = false;
+  bool _scopeError = false;
+  List<String> _branches = const [];
   String? _userSuc;
   String? _userOpv;
   bool _contextReady = false;
+  int _scopeRequest = 0;
   DevolucionPanelItem? _selected;
   DevolucionesPanelQuery _query = const DevolucionesPanelQuery();
 
@@ -48,6 +50,22 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
 
   @override
   Widget build(BuildContext context) {
+    listenForPermissionReload(
+      ref,
+      devolucionesCrudProvider,
+      _reloadAfterPermissionChange,
+    );
+    if (_scopeError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Panel de devoluciones')),
+        body: Center(
+          child: TextButton(
+            onPressed: _refreshAccessContext,
+            child: const Text('Sin acceso o error de conexión. Reintentar'),
+          ),
+        ),
+      );
+    }
     if (!_contextReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -62,14 +80,14 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
         title: const Text('Panel de devoluciones'),
         actions: [
           IconButton(
-            onPressed: () => ref.invalidate(devolucionesPanelProvider(_query)),
+            onPressed: _refreshAccessContext,
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _showCreateDialog,
+        onPressed: _canCreate ? _showCreateDialog : null,
         child: const Icon(Icons.add),
       ),
       body: Container(
@@ -83,14 +101,14 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
         child: panelAsync.when(
           data: (items) => RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(devolucionesPanelProvider(_query));
-              await ref.read(devolucionesPanelProvider(_query).future);
+              await _refreshAccessContext();
             },
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 _TopFilters(
                   isAdmin: isAdmin,
+                  branches: _branches,
                   hasUserSuc: hasUserSuc,
                   hasUserOpv: hasUserOpv,
                   searchCtrl: _searchCtrl,
@@ -107,11 +125,23 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
                   }),
                 ),
                 const SizedBox(height: 12),
-                _PanelTable(
-                  rows: items,
-                  selected: _selected,
-                  onSelect: _handleRowSelect,
-                  onAnular: (item) => _confirmAnular(item),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: constraints.maxWidth < 1492
+                            ? 1492
+                            : constraints.maxWidth,
+                        child: _PanelTable(
+                          rows: items,
+                          selected: _selected,
+                          onSelect: _handleRowSelect,
+                          onAnular: _canUpdate ? _confirmAnular : null,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -124,10 +154,7 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
   }
 
   void _applyFilters() {
-    final isAdmin = _isAdmin;
-    final suc = isAdmin
-        ? _sucCtrl.text.trim()
-        : (_userSuc ?? _sucCtrl.text).trim();
+    final suc = _sucCtrl.text.trim();
     final opv = _selectedOpv();
     setState(() {
       _selected = null;
@@ -171,64 +198,79 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
   }
 
   Future<void> _loadUserContext() async {
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-    if (token == null || token.isEmpty) {
-      if (!mounted) return;
-      setState(() => _contextReady = true);
-      return;
+    final request = ++_scopeRequest;
+    if (mounted && (_contextReady || _scopeError)) {
+      setState(() {
+        _contextReady = false;
+        _scopeError = false;
+        _canCreate = false;
+        _canUpdate = false;
+        _branches = const [];
+        _selected = null;
+      });
     }
-    final payload = _decodeJwt(token);
-    if (!mounted) return;
-
-    final roleId = _asInt(payload['roleId']) ?? 0;
-    final username = (payload['username'] ?? payload['USERNAME'] ?? '')
-        .toString()
-        .trim();
-    final suc = (payload['suc'] ?? payload['SUC'] ?? '').toString().trim();
-    final opv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-        .toString()
-        .trim();
-    final isAdmin = roleId == 1 || username.toUpperCase() == 'ADMIN';
-
-    setState(() {
-      _roleId = roleId;
-      _username = username;
-      _userSuc = suc;
-      _userOpv = opv;
-      if (suc.isNotEmpty) _sucCtrl.text = suc;
-      if (isAdmin) {
-        _opvCtrl.clear();
-      } else if (opv.isNotEmpty) {
-        _opvCtrl.text = opv;
-      }
-      _query = DevolucionesPanelQuery(suc: suc, opv: isAdmin ? '' : opv);
-      _contextReady = true;
-    });
-  }
-
-  Map<String, dynamic> _decodeJwt(String token) {
     try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
-      );
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
+      final scope = await ref.read(devolucionesApiProvider).fetchAlcance();
+      if (!mounted || request != _scopeRequest) return;
+      final total = scope['accesoTotal'] == true;
+      final branches = List<String>.from(scope['sucursales'] as List);
+      final suc = (scope['suc'] as String).trim();
+      final opv = (scope['opv'] as String).trim();
+      if (opv.isEmpty || (!total && !branches.contains(suc))) {
+        throw StateError('Alcance incompleto');
+      }
+      final currentSuc = _sucCtrl.text.trim();
+      final selectedSuc = total || branches.contains(currentSuc)
+          ? currentSuc
+          : suc;
+      final selectedOpv = total ? _opvCtrl.text.trim() : opv;
+      setState(() {
+        _isAdmin = total;
+        _branches = branches;
+        _canCreate = scope['canCreate'] == true;
+        _canUpdate = scope['canUpdate'] == true;
+        _userSuc = suc;
+        _sucCtrl.text = selectedSuc;
+        _userOpv = opv;
+        _opvCtrl.text = selectedOpv;
+        _query = DevolucionesPanelQuery(
+          suc: selectedSuc,
+          opv: selectedOpv,
+          search: _searchCtrl.text.trim(),
+        );
+        _selected = null;
+        _contextReady = true;
+        _scopeError = false;
+      });
     } catch (_) {
-      return {};
+      if (mounted && request == _scopeRequest) {
+        setState(() {
+          _contextReady = false;
+          _scopeError = true;
+          _canCreate = false;
+          _canUpdate = false;
+          _branches = const [];
+        });
+      }
     }
   }
 
-  int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
+  Future<void> _refreshAccessContext() async {
+    ref.invalidate(devolucionesOperadoresProvider);
+    await _loadUserContext();
+    if (!mounted || !_contextReady) return;
+
+    final query = _query;
+    ref.invalidate(devolucionesPanelProvider(query));
+    try {
+      await ref.read(devolucionesPanelProvider(query).future);
+    } catch (_) {
+      // The watched provider renders its own error state.
+    }
   }
 
-  bool get _isAdmin {
-    if ((_roleId ?? 0) == 1) return true;
-    return (_username ?? '').trim().toUpperCase() == 'ADMIN';
+  void _reloadAfterPermissionChange() {
+    _refreshAccessContext();
   }
 
   String _selectedOpv() {
@@ -303,7 +345,7 @@ class _DevolucionesPageState extends ConsumerState<DevolucionesPage> {
       final hasSelectedLines =
           detalle.summary.linesSelected > 0 ||
           detalle.lines.any((line) => (line.ctdd ?? 0) > 0);
-      if (hasSelectedLines) {
+      if (_canUpdate && hasSelectedLines) {
         context.go('/punto-venta/devoluciones/$idfolDev/detalle');
         return;
       }
@@ -447,6 +489,7 @@ class _CreateDevolucionDialogState
 class _TopFilters extends ConsumerWidget {
   const _TopFilters({
     required this.isAdmin,
+    required this.branches,
     required this.hasUserSuc,
     required this.hasUserOpv,
     required this.searchCtrl,
@@ -460,6 +503,7 @@ class _TopFilters extends ConsumerWidget {
   });
 
   final bool isAdmin;
+  final List<String> branches;
   final bool hasUserSuc;
   final bool hasUserOpv;
   final TextEditingController searchCtrl;
@@ -473,7 +517,7 @@ class _TopFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucsAsync = isAdmin ? ref.watch(sucursalesListProvider) : null;
+    final sucsAsync = isAdmin ? ref.watch(sucursalesForFrontProvider('PV_CAJAS')) : null;
     return Card(
       elevation: 0,
       child: Padding(
@@ -528,6 +572,20 @@ class _TopFilters extends ConsumerWidget {
                   ),
                 ),
               )
+            else if (branches.length > 1)
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(sucCtrl.text),
+                  initialValue: sucCtrl.text,
+                  items: [
+                    for (final code in branches)
+                      DropdownMenuItem(value: code, child: Text(code)),
+                  ],
+                  onChanged: onSucChanged,
+                  decoration: const InputDecoration(labelText: 'Sucursal'),
+                ),
+              )
             else
               _SmallField(
                 label: 'Sucursal',
@@ -536,6 +594,7 @@ class _TopFilters extends ConsumerWidget {
               ),
             if (isAdmin)
               AdminOpvSelector(
+                operadores: ref.watch(devolucionesOperadoresProvider),
                 suc: sucCtrl.text,
                 selectedOpv: selectedOpv,
                 onOpvChanged: onOpvChanged,
@@ -614,7 +673,7 @@ class _PanelTable extends StatelessWidget {
   final List<DevolucionPanelItem> rows;
   final DevolucionPanelItem? selected;
   final ValueChanged<DevolucionPanelItem> onSelect;
-  final ValueChanged<DevolucionPanelItem> onAnular;
+  final ValueChanged<DevolucionPanelItem>? onAnular;
 
   @override
   Widget build(BuildContext context) {
@@ -703,7 +762,8 @@ class _PanelTable extends StatelessWidget {
               itemBuilder: (_, index) {
                 final item = rows[index];
                 final selectedRow = selected?.idfol == item.idfol;
-                final canAnular = _isEstadoPendiente(item.esta);
+                final canAnular =
+                    onAnular != null && _isEstadoPendiente(item.esta);
                 return InkWell(
                   onTap: () => onSelect(item),
                   child: Container(
@@ -761,8 +821,12 @@ class _PanelTable extends StatelessWidget {
                           child: IconButton(
                             tooltip: canAnular
                                 ? 'Anular'
+                                : onAnular == null
+                                ? 'Sin permiso de actualización'
                                 : 'Disponible solo en PENDIENTE',
-                            onPressed: canAnular ? () => onAnular(item) : null,
+                            onPressed: canAnular
+                                ? () => onAnular?.call(item)
+                                : null,
                             icon: const Icon(Icons.delete_outline, size: 18),
                           ),
                         ),

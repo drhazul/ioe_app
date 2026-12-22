@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
 import 'package:ioe_app/features/modulos/facturacion/csd/csd_providers.dart';
 
-import 'package:ioe_app/features/modulos/reloj_checador/consultas/download_helper.dart';
+import 'package:ioe_app/core/download_helper.dart';
 import 'cfdi_quadrum_api.dart';
 import 'cfdi_quadrum_providers.dart';
 import 'facturacion_quadrum_providers.dart';
@@ -15,9 +15,8 @@ import 'nota_credito_dialog.dart';
 
 /// Acciones de Quadrum sobre UN folio de la tabla.
 ///
-/// Se abre con clic derecho (o pulsacion larga) sobre el renglon. El RFC
-/// emisor del folio es lo que amarra todo: con el se busca su certificado
-/// entre los cargados en FACT_CSD, y si no hay, no se deja timbrar.
+/// Se abre con clic derecho (o pulsacion larga) sobre el renglon. La API
+/// resuelve el CSD de este folio sin enviar ni listar otros RFC.
 ///
 /// La simulacion no escribe nada; timbrar y cancelar si, y ambas piden
 /// confirmacion aparte.
@@ -57,7 +56,10 @@ class _AccionesQuadrumDialog extends ConsumerStatefulWidget {
 class _AccionesQuadrumDialogState
     extends ConsumerState<_AccionesQuadrumDialog> {
   late final String _idFol = _texto(widget.fila, ['IDFOL']);
-  late final String _rfcEmisor = _texto(widget.fila, ['RFCEMISOR', 'RfcEmisor']);
+  late final String _rfcEmisor = _texto(widget.fila, [
+    'RFCEMISOR',
+    'RfcEmisor',
+  ]);
   late final String _rfcReceptor = _texto(widget.fila, [
     'RFCRECEPTOR',
     'RfcReceptor',
@@ -65,9 +67,7 @@ class _AccionesQuadrumDialogState
   late final String _uuid = _texto(widget.fila, ['CFDI_UUID']);
   late final String _pac = _texto(widget.fila, ['CFDI_PAC']);
   late final String _estatus = _texto(widget.fila, ['ESTATUS']);
-  late final String _cancelStatus = _texto(widget.fila, [
-    'CFDI_CANCEL_STATUS',
-  ]);
+  late final String _cancelStatus = _texto(widget.fila, ['CFDI_CANCEL_STATUS']);
   late final String _cfdiStatus = _texto(widget.fila, ['CFDI_STATUS']);
 
   /// Cancelada o en proceso de cancelarse: en ambos casos ya no se le puede
@@ -107,8 +107,19 @@ class _AccionesQuadrumDialogState
     Future<Map<String, dynamic>> Function() accion, {
     String? confirmacion,
     bool cambiaElFolio = false,
+    String permiso = 'R',
   }) async {
     if (confirmacion != null && !await _confirmar(confirmacion)) return;
+    if (!mounted) return;
+    final estado = ref.read(cfdiQuadrumCrudPermissionProvider);
+    final acceso = estado.isLoading || estado.hasError
+        ? null
+        : estado.asData?.value;
+    if (acceso?.canRead != true ||
+        (permiso == 'C' && acceso?.canCreate != true) ||
+        (permiso == 'U' && acceso?.canUpdate != true)) {
+      return;
+    }
 
     setState(() {
       _ocupado = true;
@@ -156,23 +167,49 @@ class _AccionesQuadrumDialogState
 
   @override
   Widget build(BuildContext context) {
-    final csdAsync = ref.watch(csdListProvider);
+    final permissionAsync = ref.watch(cfdiQuadrumCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return const AlertDialog(
+        content: SizedBox(
+          height: 48,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    if (permissionAsync.hasError) {
+      return const AlertDialog(
+        content: Text('No se pudieron validar permisos de QUADRUM.'),
+      );
+    }
+    final permission = permissionAsync.requireValue;
+    if (!permission.canRead) {
+      return const AlertDialog(
+        content: Text('No tienes permiso de lectura para QUADRUM.'),
+      );
+    }
+
+    final csdEstadoKey = csdEstadosFolioKey([_idFol]);
+    final csdAsync = ref.watch(csdEstadosPorFolioProvider(csdEstadoKey));
     final pac = ref.watch(cfdiEstadoProvider).asData?.value['pac'];
     // Solo se timbra de verdad cuando el PAC apunta a produccion.
     final enProduccion =
         pac is Map && '${pac['ambiente'] ?? ''}' == 'PRODUCCION';
-    final motivos = ref.watch(cfdiMotivosCancelacionProvider).asData?.value ??
+    final motivos =
+        ref.watch(cfdiMotivosCancelacionProvider).asData?.value ??
         const <Map<String, dynamic>>[];
 
     // El certificado del RFC emisor de ESTE folio.
-    final csd = csdAsync.asData?.value
-        .where((c) => c.activo && c.rfc.toUpperCase() == _rfcEmisor.toUpperCase())
-        .firstOrNull;
-    final tieneCsd = csd != null;
+    final csd = csdAsync.asData?.value[_idFol.trim().toUpperCase()];
+    final tieneCsd = csd?.tieneCsd == true;
     final yaTimbrado = _uuid.isNotEmpty;
     final esDeFacturify = _pac.isNotEmpty && _pac.toUpperCase() != 'QUADRUM';
     final puedeTimbrar =
-        tieneCsd && (!yaTimbrado || _puedeRefacturar) && !esDeFacturify && enProduccion && !_ocupado;
+        permission.canCreate &&
+        tieneCsd &&
+        (!yaTimbrado || _puedeRefacturar) &&
+        !esDeFacturify &&
+        enProduccion &&
+        !_ocupado;
 
     return AlertDialog(
       title: Text('Quadrum · folio $_idFol'),
@@ -186,10 +223,7 @@ class _AccionesQuadrumDialogState
               const SizedBox(height: 10),
               _estadoCsd(csdAsync.isLoading, tieneCsd, csd?.noCertificado),
               const Divider(height: 24),
-              Text(
-                'Timbrado',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
+              Text('Timbrado', style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -211,6 +245,7 @@ class _AccionesQuadrumDialogState
                                 'Genera un CFDI ante el SAT y marca el folio en la '
                                 'base como timbrado por QUADRUM. ¿Continuar?',
                             cambiaElFolio: true,
+                            permiso: 'C',
                           )
                         : null,
                     icon: const Icon(Icons.bolt_outlined),
@@ -223,6 +258,7 @@ class _AccionesQuadrumDialogState
                   tieneCsd,
                   yaTimbrado,
                   esDeFacturify,
+                  canCreate: permission.canCreate,
                   enProduccion: enProduccion,
                 ),
               const Divider(height: 24),
@@ -258,21 +294,26 @@ class _AccionesQuadrumDialogState
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
-                      items: (motivos.isEmpty
-                              ? const [
-                                  {'clave': '02', 'descripcion': 'Con errores sin relación'},
-                                ]
-                              : motivos)
-                          .map(
-                            (m) => DropdownMenuItem(
-                              value: '${m['clave']}',
-                              child: Text(
-                                '${m['clave']} · ${m['descripcion']}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
+                      items:
+                          (motivos.isEmpty
+                                  ? const [
+                                      {
+                                        'clave': '02',
+                                        'descripcion':
+                                            'Con errores sin relación',
+                                      },
+                                    ]
+                                  : motivos)
+                              .map(
+                                (m) => DropdownMenuItem(
+                                  value: '${m['clave']}',
+                                  child: Text(
+                                    '${m['clave']} · ${m['descripcion']}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
                       onChanged: _ocupado
                           ? null
                           : (v) => setState(() => _canMotivo = v ?? '02'),
@@ -310,7 +351,7 @@ class _AccionesQuadrumDialogState
                     style: FilledButton.styleFrom(
                       backgroundColor: Theme.of(context).colorScheme.error,
                     ),
-                    onPressed: yaTimbrado && !_ocupado
+                    onPressed: yaTimbrado && permission.canUpdate && !_ocupado
                         ? () => _correr(
                             () => _api.cancelar(
                               uuid: _uuid,
@@ -322,6 +363,7 @@ class _AccionesQuadrumDialogState
                                 'Cancelar ante el SAT NO se deshace. '
                                 '¿Cancelar el CFDI $_uuid con motivo $_canMotivo?',
                             cambiaElFolio: true,
+                            permiso: 'U',
                           )
                         : null,
                     icon: const Icon(Icons.cancel_outlined),
@@ -382,8 +424,8 @@ class _AccionesQuadrumDialogState
               const Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
-                    'La nota de credito aplica a facturas vigentes; el '
-                    'complemento de pago, solo a las de credito (PPD).',
+                  'La nota de credito aplica a facturas vigentes; el '
+                  'complemento de pago, solo a las de credito (PPD).',
                   style: TextStyle(fontSize: 12),
                 ),
               ),
@@ -453,9 +495,13 @@ class _AccionesQuadrumDialogState
     }
     return Chip(
       avatar: Icon(
-        tieneCsd ? Icons.verified_outlined : Icons.report_gmailerrorred_outlined,
+        tieneCsd
+            ? Icons.verified_outlined
+            : Icons.report_gmailerrorred_outlined,
         size: 18,
-        color: tieneCsd ? Colors.green.shade700 : Theme.of(context).colorScheme.error,
+        color: tieneCsd
+            ? Colors.green.shade700
+            : Theme.of(context).colorScheme.error,
       ),
       label: Text(
         tieneCsd
@@ -477,12 +523,25 @@ class _AccionesQuadrumDialogState
     }
     setState(() => _ocupado = true);
     try {
-      final bytes = await _api.descargarAcuseCancelacion(widget.fila['IDFOL'].toString());
-      await saveBytesFile(bytes, '${widget.fila['IDFOL']}_acuse.xml', 'application/xml');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Acuse descargado.')),
+      final bytes = await _api.descargarAcuseCancelacion(
+        widget.fila['IDFOL'].toString(),
       );
+      if (!mounted) return;
+      final permiso = ref.read(cfdiQuadrumCrudPermissionProvider);
+      if (permiso.isLoading ||
+          permiso.hasError ||
+          permiso.asData?.value.canRead != true) {
+        return;
+      }
+      await saveBytesFile(
+        bytes,
+        '${widget.fila['IDFOL']}_acuse.xml',
+        'application/xml',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Acuse descargado.')));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -502,8 +561,18 @@ class _AccionesQuadrumDialogState
     bool tieneCsd,
     bool yaTimbrado,
     bool esDeFacturify, {
+    required bool canCreate,
     required bool enProduccion,
   }) {
+    if (!canCreate) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text(
+          'Requiere permiso C para emitir con Quadrum.',
+          style: TextStyle(fontSize: 12),
+        ),
+      );
+    }
     if (!enProduccion) {
       return const Padding(
         padding: EdgeInsets.only(top: 6),
@@ -517,10 +586,10 @@ class _AccionesQuadrumDialogState
     final razon = !tieneCsd
         ? 'Falta cargar el CSD de $_rfcEmisor en Facturación · Certificados.'
         : yaTimbrado
-            ? 'El folio ya tiene UUID; para rehacerlo hay que cancelarlo primero.'
-            : esDeFacturify
-                ? 'El folio está marcado para $_pac, así que Quadrum no lo toca.'
-                : null;
+        ? 'El folio ya tiene UUID; para rehacerlo hay que cancelarlo primero.'
+        : esDeFacturify
+        ? 'El folio está marcado para $_pac, así que Quadrum no lo toca.'
+        : null;
     if (razon == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -569,8 +638,7 @@ class _Resultado extends StatelessWidget {
               IconButton(
                 tooltip: 'Copiar',
                 visualDensity: VisualDensity.compact,
-                onPressed: () =>
-                    Clipboard.setData(ClipboardData(text: texto)),
+                onPressed: () => Clipboard.setData(ClipboardData(text: texto)),
                 icon: const Icon(Icons.copy, size: 16),
               ),
             ],

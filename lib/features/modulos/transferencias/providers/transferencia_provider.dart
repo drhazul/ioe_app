@@ -1,8 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/dio_provider.dart';
+import '../../../masterdata/access/access_models.dart';
+import '../../../masterdata/access/access_providers.dart';
 import '../data/transferencia_api.dart';
 import '../domain/transferencia_models.dart';
+
+const transferenciaCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_TRAN',
+  backendCode: 'transferencias',
+);
+
+const transferenciaReportCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_REP_TRAN',
+  backendCode: 'transferencias',
+);
+
+final transferenciaCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(transferenciaCrudQuery);
+
+final transferenciaReportCrudPermissionProvider =
+    effectiveFrontCrudPermissionProvider(transferenciaReportCrudQuery);
 
 class TransferenciaFilters {
   const TransferenciaFilters({
@@ -102,12 +120,29 @@ final transferenciaNotificacionesProvider =
     });
 
 final transferenciaSucursalesProvider =
-    FutureProvider.autoDispose<List<String>>((ref) {
+    FutureProvider.autoDispose<List<String>>((ref) async {
+      final permission = await ref.watch(
+        transferenciaCrudPermissionProvider.future,
+      );
+      if (!permission.canRead) throw StateError('Sin permiso de lectura');
       return ref.read(transferenciaApiProvider).sucursales();
     });
 
+final transferenciaReportesSucursalesProvider =
+    FutureProvider.autoDispose<List<String>>((ref) async {
+      final permission = await ref.watch(
+        transferenciaReportCrudPermissionProvider.future,
+      );
+      if (!permission.canRead) throw StateError('Sin permiso de lectura');
+      return ref.read(transferenciaApiProvider).sucursales(reportes: true);
+    });
+
 final transferenciaOrigenesProvider = FutureProvider.autoDispose
-    .family<List<String>, String>((ref, destino) {
+    .family<List<String>, String>((ref, destino) async {
+      final permission = await ref.watch(
+        transferenciaCrudPermissionProvider.future,
+      );
+      if (!permission.canRead) throw StateError('Sin permiso de lectura');
       return ref.read(transferenciaApiProvider).sucursalesOrigen(destino);
     });
 

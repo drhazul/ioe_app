@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/dio_provider.dart';
 
-import '../../modulos/reloj_checador/app/reloj_checador_app_providers.dart';
 import '../deptos/deptos_providers.dart';
 import '../puestos/puestos_providers.dart';
 import '../sucursales/sucursales_providers.dart';
@@ -91,20 +90,6 @@ class MasterDataNotifier extends StateNotifier<MasterDataState> {
     );
   }
 
-  void setGpsObligatorio(bool value) {
-    state = state.copyWith(
-      model: state.model.copyWith(gpsObligatorio: value),
-      clearError: true,
-    );
-  }
-
-  void setLivenessObligatorio(bool value) {
-    state = state.copyWith(
-      model: state.model.copyWith(livenessObligatorio: value),
-      clearError: true,
-    );
-  }
-
   void addDepartamento(String value) {
     final text = value.trim();
     if (text.isEmpty) return;
@@ -170,13 +155,6 @@ class MasterDataNotifier extends StateNotifier<MasterDataState> {
   }
 
   void syncAll() {
-    ref.invalidate(colaboradoresLiveProvider);
-    ref.invalidate(sucursalesCatalogProvider);
-    ref.invalidate(relojChecadorContextProvider(null));
-    ref.invalidate(asistenciaReporteProvider);
-    ref.invalidate(reporteSolicitudesProvider);
-    ref.invalidate(asistenciaReporteQueryProvider);
-
     ref.invalidate(sucursalesListProvider);
     ref.invalidate(sucursalesGestionListProvider);
     ref.invalidate(deptosListProvider);

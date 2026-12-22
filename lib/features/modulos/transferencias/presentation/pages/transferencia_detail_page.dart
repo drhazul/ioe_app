@@ -19,6 +19,18 @@ import '../../../../../core/storage.dart';
 import '../../domain/transferencia_models.dart';
 import '../../providers/transferencia_provider.dart';
 
+bool _canCreateTransfer(WidgetRef ref) =>
+    ref.read(transferenciaCrudPermissionProvider).asData?.value.canCreate ==
+    true;
+
+bool _canUpdateTransfer(WidgetRef ref) =>
+    ref.read(transferenciaCrudPermissionProvider).asData?.value.canUpdate ==
+    true;
+
+bool _canDeleteTransfer(WidgetRef ref) =>
+    ref.read(transferenciaCrudPermissionProvider).asData?.value.canDelete ==
+    true;
+
 class TransferenciaDetailPage extends ConsumerStatefulWidget {
   const TransferenciaDetailPage({
     super.key,
@@ -60,6 +72,26 @@ class _TransferenciaDetailPageState
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(
+      widget.reportMode
+          ? transferenciaReportCrudPermissionProvider
+          : transferenciaCrudPermissionProvider,
+    );
+    if (permissionAsync.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Transferencia ${widget.doc}')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Transferencia ${widget.doc}')),
+        body: const Center(
+          child: Text('No tienes permiso de consulta para esta transferencia.'),
+        ),
+      );
+    }
     final asyncDoc = widget.reportMode
         ? ref.watch(transferenciaReporteDetalleProvider(widget.doc))
         : ref.watch(transferenciaDetalleProvider(widget.doc));
@@ -79,8 +111,13 @@ class _TransferenciaDetailPageState
         ],
       ),
       body: asyncDoc.when(
-        data: (item) =>
-            _TransferenciaDetailBody(item: item, reportMode: widget.reportMode),
+        data: (item) => _TransferenciaDetailBody(
+          item: item,
+          reportMode: widget.reportMode,
+          canCreate: !widget.reportMode && permission!.canCreate,
+          canUpdate: !widget.reportMode && permission!.canUpdate,
+          canDelete: !widget.reportMode && permission!.canDelete,
+        ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text(_friendlyError(error))),
       ),
@@ -92,10 +129,16 @@ class _TransferenciaDetailBody extends ConsumerStatefulWidget {
   const _TransferenciaDetailBody({
     required this.item,
     required this.reportMode,
+    required this.canCreate,
+    required this.canUpdate,
+    required this.canDelete,
   });
 
   final TransferenciaDocModel item;
   final bool reportMode;
+  final bool canCreate;
+  final bool canUpdate;
+  final bool canDelete;
 
   @override
   ConsumerState<_TransferenciaDetailBody> createState() =>
@@ -204,6 +247,8 @@ class _TransferenciaDetailBodyState
             isJefeInventarios: isJefeInventarios,
             isEncargadoSucursal: auth.roleId == 13008,
             reportMode: widget.reportMode,
+            canCreate: widget.canCreate,
+            canUpdate: widget.canUpdate,
           ),
           if (showReviewFilters) ...[
             const SizedBox(height: 4),
@@ -219,6 +264,8 @@ class _TransferenciaDetailBodyState
                   isJefeInventarios: isJefeInventarios,
                   isEncargadoSucursal: auth.roleId == 13008,
                   reportMode: widget.reportMode,
+                  canCreate: widget.canCreate,
+                  canUpdate: widget.canUpdate,
                 )
               : _DocumentEvidenceButton(item: item),
           const SizedBox(height: 10),
@@ -230,6 +277,8 @@ class _TransferenciaDetailBodyState
           isJefeInventarios: isJefeInventarios,
           isSucursalSurtidora: isSucursalSurtidora,
           reportMode: widget.reportMode,
+          canUpdate: widget.canUpdate,
+          canDelete: widget.canDelete,
         ),
       ],
     );
@@ -759,6 +808,8 @@ class _ActionBar extends ConsumerWidget {
     required this.isSucursalSurtidora,
     required this.isJefeInventarios,
     required this.isEncargadoSucursal,
+    required this.canCreate,
+    required this.canUpdate,
     this.reportMode = false,
   });
 
@@ -767,6 +818,8 @@ class _ActionBar extends ConsumerWidget {
   final bool isSucursalSurtidora;
   final bool isJefeInventarios;
   final bool isEncargadoSucursal;
+  final bool canCreate;
+  final bool canUpdate;
   final bool reportMode;
 
   @override
@@ -776,37 +829,37 @@ class _ActionBar extends ConsumerWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (estatus == 'BORRADOR')
+        if (estatus == 'BORRADOR' && canCreate)
           FilledButton.icon(
             icon: const Icon(Icons.add),
             label: const Text('Agregar artículo'),
             onPressed: () => _addArticulo(context, ref),
           ),
-        if (estatus == 'BORRADOR')
+        if (estatus == 'BORRADOR' && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.send),
             label: const Text('Enviar a autorización'),
             onPressed: () => _confirmSendAuthorization(context, ref),
           ),
-        if (estatus == 'BORRADOR')
+        if (estatus == 'BORRADOR' && canCreate)
           OutlinedButton.icon(
             icon: const Icon(Icons.upload_file),
             label: const Text('Importar archivo'),
             onPressed: () => _importArticuloFile(context, ref),
           ),
-        if (estatus == 'PENDIENTE')
+        if (estatus == 'PENDIENTE' && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.check_circle),
             label: const Text('Liberar'),
             onPressed: () => _confirmLiberar(context, ref),
           ),
-        if (estatus == 'PENDIENTE')
+        if (estatus == 'PENDIENTE' && canUpdate)
           OutlinedButton.icon(
             icon: const Icon(Icons.cancel),
             label: const Text('Rechazar'),
             onPressed: () => _reject(context, ref),
           ),
-        if (estatus == 'LIBERADA')
+        if (estatus == 'LIBERADA' && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.inventory_2),
             label: const Text('Preparar'),
@@ -815,31 +868,35 @@ class _ActionBar extends ConsumerWidget {
         if (!isJefeInventarios &&
             !isSucursalSolicita &&
             isSucursalSurtidora &&
-            estatus == 'PREPARACION')
+            estatus == 'PREPARACION' &&
+            canCreate)
           OutlinedButton.icon(
             icon: const Icon(Icons.photo_camera_outlined),
             label: Text(item.evidencias > 0 ? 'Cambiar foto' : 'Adjuntar foto'),
             onPressed: () => _addDocumentEvidence(context, ref),
           ),
-        if (estatus == 'PREPARACION')
+        if (estatus == 'PREPARACION' && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.local_shipping),
             label: const Text('Enviar a tránsito'),
             onPressed: () => _sendTransit(context, ref),
           ),
-        if (estatus == 'TRANSITO')
+        if (estatus == 'TRANSITO' && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.move_to_inbox),
             label: const Text('Confirmar recepción'),
             onPressed: () => _runAction(context, ref, 'recibir'),
           ),
-        if (estatus == 'REVISANDO' || estatus == 'INCIDENCIA')
+        if ((estatus == 'REVISANDO' || estatus == 'INCIDENCIA') && canUpdate)
           FilledButton.icon(
             icon: const Icon(Icons.task_alt),
             label: const Text('Contabilizar'),
             onPressed: () => _confirmContabilizar(context, ref),
           ),
-        if (estatus == 'REVISANDO' && isEncargadoSucursal && isSucursalSolicita)
+        if (estatus == 'REVISANDO' &&
+            isEncargadoSucursal &&
+            isSucursalSolicita &&
+            canUpdate)
           OutlinedButton.icon(
             icon: const Icon(Icons.done_all),
             label: const Text('Contabilizar todo'),
@@ -862,6 +919,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _addArticulo(BuildContext context, WidgetRef ref) async {
+    if (!_canCreateTransfer(ref)) return;
     final added = await showDialog<bool>(
       context: context,
       builder: (_) => _AddArticuloDialog(doc: item),
@@ -870,6 +928,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _importArticuloFile(BuildContext context, WidgetRef ref) async {
+    if (!_canCreateTransfer(ref)) return;
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['xlsx', 'xls', 'csv'],
@@ -879,6 +938,7 @@ class _ActionBar extends ConsumerWidget {
     );
     final file = picked?.files.single;
     if (file == null) return;
+    if (!_canCreateTransfer(ref)) return;
 
     List<_ImportArticuloRow> rows;
     try {
@@ -906,6 +966,7 @@ class _ActionBar extends ConsumerWidget {
       const batchSize = 750;
       var imported = 0;
       for (var start = 0; start < rows.length; start += batchSize) {
+        if (!_canCreateTransfer(ref)) return;
         final end = (start + batchSize).clamp(0, rows.length).toInt();
         final batch = rows.sublist(start, end);
         await ref
@@ -938,6 +999,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _reject(BuildContext context, WidgetRef ref) async {
+    if (!_canUpdateTransfer(ref)) return;
     final obs = await _askText(context, 'Rechazar solicitud', 'Motivo');
     if (obs == null) return;
     if (!context.mounted) return;
@@ -945,6 +1007,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _confirmLiberar(BuildContext context, WidgetRef ref) async {
+    if (!_canUpdateTransfer(ref)) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -971,6 +1034,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _sendTransit(BuildContext context, WidgetRef ref) async {
+    if (!_canUpdateTransfer(ref)) return;
     if (item.evidencias <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1021,6 +1085,7 @@ class _ActionBar extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    if (!_canUpdateTransfer(ref)) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1046,8 +1111,9 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _addDocumentEvidence(BuildContext context, WidgetRef ref) async {
+    if (!_canCreateTransfer(ref)) return;
     final picked = await _pickEvidenceFromDialog(context);
-    if (picked == null) return;
+    if (picked == null || !context.mounted || !_canCreateTransfer(ref)) return;
 
     try {
       final imgEvi = _buildEvidenceDataUrl(picked);
@@ -1083,6 +1149,7 @@ class _ActionBar extends ConsumerWidget {
   }
 
   Future<void> _confirmContabilizar(BuildContext context, WidgetRef ref) async {
+    if (!_canUpdateTransfer(ref)) return;
     final incompleteRows = item.detalle.where((row) {
       final status = (row.estatusR ?? '').trim().toUpperCase();
       return !row.ctdRCapturada ||
@@ -1128,6 +1195,7 @@ class _ActionBar extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    if (!_canUpdateTransfer(ref)) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1149,6 +1217,7 @@ class _ActionBar extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    if (!_canUpdateTransfer(ref)) return;
     try {
       await ref
           .read(transferenciaApiProvider)
@@ -1179,20 +1248,35 @@ class _ActionBar extends ConsumerWidget {
     Map<String, dynamic>? data,
     bool closeOnSuccess = false,
   }) async {
+    if (!_canUpdateTransfer(ref)) return;
     try {
-      await ref
+      final result = await ref
           .read(transferenciaApiProvider)
           .action(item.doc, action, data: data);
+      final fueraDeAlcance =
+          action == 'transito' &&
+          result.estatus == 'TRANSITO' &&
+          result.fueraDeAlcance;
       ref.invalidate(transferenciasProvider);
       ref.invalidate(transferenciaReportesProvider);
-      ref.invalidate(transferenciaDetalleProvider(item.doc));
-      ref.invalidate(transferenciaReporteDetalleProvider(item.doc));
+      if (!fueraDeAlcance) {
+        ref.invalidate(transferenciaDetalleProvider(item.doc));
+        ref.invalidate(transferenciaReporteDetalleProvider(item.doc));
+      }
       ref.invalidate(transferenciaNotificacionesProvider);
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Acción completada.')));
-      if (closeOnSuccess) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            fueraDeAlcance
+                ? 'Transferencia enviada a tránsito; detalle cerrado para esta sucursal.'
+                : 'Acción completada.',
+          ),
+        ),
+      );
+      if (fueraDeAlcance) {
+        context.go('/modulos/transferencias');
+      } else if (closeOnSuccess) {
         if (context.canPop()) {
           context.pop();
         } else {
@@ -1249,6 +1333,8 @@ class _DetalleTable extends ConsumerWidget {
     required this.isJefeInventarios,
     required this.isSucursalSurtidora,
     required this.reportMode,
+    required this.canUpdate,
+    required this.canDelete,
   });
 
   final TransferenciaDocModel item;
@@ -1257,6 +1343,8 @@ class _DetalleTable extends ConsumerWidget {
   final bool isJefeInventarios;
   final bool isSucursalSurtidora;
   final bool reportMode;
+  final bool canUpdate;
+  final bool canDelete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1285,9 +1373,13 @@ class _DetalleTable extends ConsumerWidget {
         isJefeInventarios;
     final canManageReportIncidence =
         showReportLayout &&
+        canUpdate &&
         (item.hasIncidencia ||
             item.estatus == 'INCIDENCIA' ||
             item.estatus == 'REVISANDO');
+    final showActionColumn =
+        canManageReportIncidence ||
+        (!showReportLayout && !showSurtidorLayout && (canUpdate || canDelete));
     return LayoutBuilder(
       builder: (context, constraints) {
         const reviewFixedWidth = 1046.0;
@@ -1444,9 +1536,7 @@ class _DetalleTable extends ConsumerWidget {
                   width: showInventoryChiefLayout ? 76 : 86,
                   numeric: true,
                 ),
-              if (canManageReportIncidence)
-                _col('Acciones', width: 96)
-              else if (!showReportLayout && !showSurtidorLayout)
+              if (showActionColumn)
                 showReceptionReviewLayout
                     ? _col('Acciones', width: 96)
                     : _col(
@@ -1580,9 +1670,7 @@ class _DetalleTable extends ConsumerWidget {
                         width: showInventoryChiefLayout ? 76 : 86,
                       ),
                     ),
-                  if (canManageReportIncidence)
-                    DataCell(_actionsCell(context, ref, row))
-                  else if (!showReportLayout && !showSurtidorLayout)
+                  if (showActionColumn)
                     DataCell(_actionsCell(context, ref, row)),
                 ],
               );
@@ -1598,6 +1686,7 @@ class _DetalleTable extends ConsumerWidget {
     WidgetRef ref,
     TransferenciaDetalleModel row,
   ) {
+    if (reportMode && !canUpdate) return _actionsBox(const []);
     if (reportMode &&
         (item.hasIncidencia ||
             item.estatus == 'INCIDENCIA' ||
@@ -1620,19 +1709,19 @@ class _DetalleTable extends ConsumerWidget {
 
     if (isJefeInventarios) {
       final actions = <Widget>[
-        if (item.estatus == 'BORRADOR')
+        if (item.estatus == 'BORRADOR' && canUpdate)
           _actionButton(
             tooltip: 'Cantidad solicitada',
             icon: Icons.edit_outlined,
             onPressed: () => _editNumber(context, ref, row, 'ctd', row.ctd),
           ),
-        if (item.estatus == 'BORRADOR')
+        if (item.estatus == 'BORRADOR' && canDelete)
           _actionButton(
             tooltip: 'Eliminar',
             icon: Icons.delete_outline,
             onPressed: () => _delete(context, ref, row),
           ),
-        if (item.estatus == 'PENDIENTE')
+        if (item.estatus == 'PENDIENTE' && canUpdate)
           _actionButton(
             tooltip: 'Cantidad liberada',
             icon: Icons.rule,
@@ -1649,13 +1738,17 @@ class _DetalleTable extends ConsumerWidget {
     }
 
     if (isSucursalSolicita && item.estatus == 'REVISANDO') {
-      return _actionsBox([
-        _actionButton(
-          tooltip: 'Recepcion de articulo',
-          icon: Icons.edit_note,
-          onPressed: () => _editReceipt(context, ref, row),
-        ),
-      ]);
+      return _actionsBox(
+        canUpdate
+            ? [
+                _actionButton(
+                  tooltip: 'Recepcion de articulo',
+                  icon: Icons.edit_note,
+                  onPressed: () => _editReceipt(context, ref, row),
+                ),
+              ]
+            : const [],
+      );
     }
 
     if (item.estatus == 'TRANSITO') {
@@ -1663,13 +1756,13 @@ class _DetalleTable extends ConsumerWidget {
     }
 
     final actions = <Widget>[
-      if (isSucursalSolicita && item.estatus == 'BORRADOR')
+      if (isSucursalSolicita && item.estatus == 'BORRADOR' && canUpdate)
         _actionButton(
           tooltip: 'Cantidad solicitada',
           icon: Icons.edit_outlined,
           onPressed: () => _editNumber(context, ref, row, 'ctd', row.ctd),
         ),
-      if (item.estatus == 'PENDIENTE')
+      if (item.estatus == 'PENDIENTE' && canUpdate)
         _actionButton(
           tooltip: 'Cantidad liberada',
           icon: Icons.rule,
@@ -1681,7 +1774,7 @@ class _DetalleTable extends ConsumerWidget {
             row.ctdLib == 0 ? row.ctd : row.ctdLib,
           ),
         ),
-      if (item.estatus == 'BORRADOR')
+      if (item.estatus == 'BORRADOR' && canDelete)
         _actionButton(
           tooltip: 'Eliminar',
           icon: Icons.delete_outline,
@@ -1770,6 +1863,7 @@ class _DetalleTable extends ConsumerWidget {
     String field,
     double current,
   ) async {
+    if (!_canUpdateTransfer(ref)) return;
     Timer? autosaveTimer;
     Future<void>? autosaveInFlight;
     final raw = await _askText(
@@ -1785,6 +1879,7 @@ class _DetalleTable extends ConsumerWidget {
           final previous = autosaveInFlight;
           autosaveInFlight = () async {
             if (previous != null) await previous;
+            if (!_canUpdateTransfer(ref)) return;
             await ref
                 .read(transferenciaApiProvider)
                 .updateDetalle(
@@ -1812,6 +1907,7 @@ class _DetalleTable extends ConsumerWidget {
       // El guardado automático ya informó el error.
     }
     if (raw == null) return;
+    if (!_canUpdateTransfer(ref)) return;
     final value = double.tryParse(raw.replaceAll(',', '.'));
     if (value == null || value < 0) {
       if (!context.mounted) return;
@@ -1844,12 +1940,14 @@ class _DetalleTable extends ConsumerWidget {
     WidgetRef ref,
     TransferenciaDetalleModel row,
   ) async {
+    if (!_canUpdateTransfer(ref)) return;
     final data = await showDialog<_ReceiptEditResult>(
       context: context,
       builder: (_) => _ReceiptEditDialog(
         row: row,
         onDraftSave: (draft) async {
           try {
+            if (!_canUpdateTransfer(ref)) return;
             await ref
                 .read(transferenciaApiProvider)
                 .updateDetalle(
@@ -1872,6 +1970,7 @@ class _DetalleTable extends ConsumerWidget {
       ),
     );
     if (data == null) return;
+    if (!_canUpdateTransfer(ref)) return;
     try {
       await ref
           .read(transferenciaApiProvider)
@@ -1896,6 +1995,7 @@ class _DetalleTable extends ConsumerWidget {
     WidgetRef ref,
     TransferenciaDetalleModel row,
   ) async {
+    if (!_canDeleteTransfer(ref)) return;
     try {
       await ref
           .read(transferenciaApiProvider)
@@ -2784,6 +2884,7 @@ class _AddArticuloDialogState extends ConsumerState<_AddArticuloDialog> {
   }
 
   Future<void> _askQuantityAndAdd(TransferenciaArticuloModel item) async {
+    if (!_canCreateTransfer(ref)) return;
     final raw = await _askText(
       context,
       'Cantidad a pedir',
@@ -2791,6 +2892,7 @@ class _AddArticuloDialogState extends ConsumerState<_AddArticuloDialog> {
       initial: '1',
     );
     if (raw == null) return;
+    if (!_canCreateTransfer(ref)) return;
     final ctd = double.tryParse(raw.replaceAll(',', '.'));
     if (ctd == null || ctd <= 0) {
       if (!mounted) return;
@@ -2817,6 +2919,7 @@ class _AddArticuloDialogState extends ConsumerState<_AddArticuloDialog> {
   }
 
   Future<void> _add() async {
+    if (!_canCreateTransfer(ref)) return;
     final selected = _selected;
     final ctd = double.tryParse(_ctdCtrl.text.replaceAll(',', '.'));
     if (selected == null || ctd == null || ctd <= 0) return;

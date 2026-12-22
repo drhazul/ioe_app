@@ -7,12 +7,40 @@ enum OrdenesTrabajoPanelMode {
   const OrdenesTrabajoPanelMode(this.apiValue);
   final String apiValue;
 
+  /// Flujos operativos de cambio/merma no pertenecen a paneles de consulta.
+  bool get allowsCambioMermaMutations => this == operativo;
+
   static OrdenesTrabajoPanelMode fromApi(String? value) {
     final raw = (value ?? '').trim().toLowerCase();
     if (raw == estado.apiValue) return estado;
     if (raw == anulados.apiValue) return anulados;
     if (raw == entregadas.apiValue) return entregadas;
     return operativo;
+  }
+}
+
+enum OrdenesTrabajoColaboradoresContext {
+  operativo('operativo'),
+  reportes('reportes'),
+  estado('estado'),
+  anulados('anulados'),
+  entregadas('entregadas'),
+  vencer('vencer');
+
+  const OrdenesTrabajoColaboradoresContext(this.apiValue);
+  final String apiValue;
+
+  static OrdenesTrabajoColaboradoresContext fromPanelMode(
+    OrdenesTrabajoPanelMode panelMode, {
+    bool reportesTaller = false,
+  }) {
+    if (reportesTaller) return reportes;
+    return switch (panelMode) {
+      OrdenesTrabajoPanelMode.operativo => operativo,
+      OrdenesTrabajoPanelMode.estado => estado,
+      OrdenesTrabajoPanelMode.anulados => anulados,
+      OrdenesTrabajoPanelMode.entregadas => entregadas,
+    };
   }
 }
 
@@ -203,6 +231,7 @@ class OrdenTrabajoPanelResponse {
     required this.roleCode,
     required this.panelMode,
     this.showFlowHistoryDetails = false,
+    this.accesoTotal = false,
     required this.allowedSucs,
     required this.allowedActions,
     required this.flowStatusOptions,
@@ -218,6 +247,7 @@ class OrdenTrabajoPanelResponse {
   final String roleCode;
   final OrdenesTrabajoPanelMode panelMode;
   final bool showFlowHistoryDetails;
+  final bool accesoTotal;
   final List<String> allowedSucs;
   final Set<String> allowedActions;
   final List<OrdenTrabajoFlowStatusOption> flowStatusOptions;
@@ -242,6 +272,7 @@ class OrdenTrabajoPanelResponse {
       roleCode: _toText(json['roleCode']) ?? '',
       panelMode: OrdenesTrabajoPanelMode.fromApi(_toText(json['panelMode'])),
       showFlowHistoryDetails: json['showFlowHistoryDetails'] == true,
+      accesoTotal: json['accesoTotal'] == true,
       allowedSucs: rawAllowedSucs
           .map((item) => item?.toString().trim().toUpperCase() ?? '')
           .where((item) => item.isNotEmpty)
@@ -290,6 +321,27 @@ class OrdenTrabajoPanelResponse {
           )
           .toList(growable: false),
     );
+  }
+
+  List<OrdenTrabajoSucursalOption> visibleSucursalOptions(
+    Iterable<OrdenTrabajoSucursalOption> options,
+  ) {
+    if (accesoTotal) return options.toList(growable: false);
+    final allowed = allowedSucs
+        .map((item) => item.trim().toUpperCase())
+        .where((item) => item.isNotEmpty)
+        .toSet();
+    if (allowed.isEmpty) return const <OrdenTrabajoSucursalOption>[];
+    return options
+        .where((item) => allowed.contains(item.suc.trim().toUpperCase()))
+        .toList(growable: false);
+  }
+
+  bool allowsSucursal(String sucursal) {
+    if (accesoTotal) return true;
+    final normalized = sucursal.trim().toUpperCase();
+    return normalized.isNotEmpty &&
+        allowedSucs.any((item) => item.trim().toUpperCase() == normalized);
   }
 }
 

@@ -49,3 +49,31 @@ Enlaces relacionados:
 ## Tiempo de espera de sesión — preproducción (2026-12-08)
 
 Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.
+
+
+## Ventas: acceso y validación local (2026-12-11)
+
+Ventas: búsqueda de cliente disponible y porcentajes guardados se sincronizan al recibir proyección. Selectores consultan sucursales autorizadas de API sin reglas fijas por usuario; permisos de edición se reciben de API. Pruebas locales; UAT pendiente.
+
+
+## Material de Flutter (2026-12-11)
+
+Home, router y ventas usan `package:flutter/material.dart`, compatible con las localizaciones y temas de `MaterialApp`; no mezclar con widgets de `material_ui`. Validación local con prueba de widget y hot reload; UAT de ventas pendiente.
+
+## Reglas de permisos CRUD por Grupo Front
+
+- Configurar derechos por par único `(idModFront, idModulo)` en la pantalla Grupos (Front), solo para módulos Front asignados al grupo.
+- Cada par nuevo debe iniciar con `activo=false` y R/C/U/D falsos. El frontend envía `expectedPermisos` al guardar para que API pueda validar concurrencia.
+- No usar `USR_MOD_SUC` como permiso CRUD; sigue siendo alcance de sucursal.
+- No reintroducir pantalla/ruta/callers Flutter mutables de `Permisos por Rol (Backend)` sin nueva solicitud. Mantener disponibles catálogos Backend.
+- Contrato frontend: GET `/access/grupos-front/:id/permisos-crud` carga matriz/snapshot; PUT `/access/grupos-front/:id/permisos-crud-front` configura solo el Front y deja que API aplique unión de banderas a todos sus Backend. PUT legacy sin sufijo queda en API por compatibilidad; no agregar caller Flutter mientras clientes externos no estén inventariados.
+
+## Cambio de contraseña y auditoría (2026-12-13)
+
+- Mantener el DTO actual de `POST /auth/change-password`; la redacción de campos sensibles ocurre en `AuditInterceptor` backend, incluida `currentPassword/newPassword` sin distinguir mayúsculas.
+- No enviar passwords a logs propios ni cambiar el contrato Flutter para resolver un problema de auditoría backend. Mantener prueba unitaria; verificar DB antes de UAT.
+
+## Front/Backend CRUD y sucursal (2026-12-18)
+- Cada acción debe consultar la bandera del módulo Backend exacto enlazado al Front; `USR_MOD_SUC` aporta alcance de sucursal, no permiso CRUD.
+- Para Conteos, controlar por separado `conteos`, `datcontctrl` y `datdetsvr`. Para sincronizar Capturas exigir además R de `DAT_CONT_CAPTURA`/`capturas`.
+- Renderizar sucursales asignadas por módulo; acceso global requiere señal explícita `accesoTotal`. No inferir bypass por rol o código `000`.

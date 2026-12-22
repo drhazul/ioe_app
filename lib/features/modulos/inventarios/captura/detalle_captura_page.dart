@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
+
 import 'captura_models.dart';
 import 'captura_providers.dart';
 
@@ -17,6 +20,10 @@ class DetalleCapturaPage extends ConsumerStatefulWidget {
 }
 
 class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
+  static const _permissionQuery = EffectiveFrontCrudQuery(
+    frontCode: 'DAT_CONT_CAPTURA',
+    backendCode: 'capturas',
+  );
   String? _selectedCont;
   String _almacenFilter = 'TODOS';
   String _appliedUpc = '';
@@ -30,7 +37,7 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
   @override
   void initState() {
     super.initState();
-    _selectedCont = widget.cont;
+    _selectedCont = widget.cont ?? ref.read(capturaSelectedContProvider);
   }
 
   @override
@@ -43,28 +50,34 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
   @override
   Widget build(BuildContext context) {
     final conteosAsync = ref.watch(conteosDisponiblesProvider);
+    final permissions = ref
+        .watch(effectiveFrontCrudPermissionProvider(_permissionQuery))
+        .asData
+        ?.value;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Detalle captura'),
         actions: [
-          IconButton(
-            onPressed: _selectedCont == null
-                ? null
-                : () {
-                    final query = _buildQuery();
-                    if (query != null) {
-                      ref.invalidate(capturasListProvider(query));
-                    }
-                  },
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refrescar',
-          ),
+          if (permissions?.canRead == true)
+            IconButton(
+              onPressed: _selectedCont == null
+                  ? null
+                  : () {
+                      final query = _buildQuery();
+                      if (query != null) {
+                        ref.invalidate(capturasListProvider(query));
+                      }
+                    },
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refrescar',
+            ),
         ],
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {
-            ref.read(capturaSelectedContProvider.notifier).state = _selectedCont;
+            ref.read(capturaSelectedContProvider.notifier).state =
+                _selectedCont;
             ref.read(capturaSelectedAlmacenProvider.notifier).state =
                 _almacenFilter == 'TODOS' ? null : _almacenFilter;
             context.go('/inventarios/captura');
@@ -99,6 +112,7 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: () async {
+                    if (permissions?.canRead != true) return;
                     ref.invalidate(conteosDisponiblesProvider);
                     final currentQuery = _buildQuery();
                     if (currentQuery != null) {
@@ -110,11 +124,14 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-                          children: const [Text('Selecciona un conteo para ver sus capturas.')],
+                          children: const [
+                            Text('Selecciona un conteo para ver sus capturas.'),
+                          ],
                         )
                       : _CapturasList(
                           query: query,
                           onPageChange: _handlePageChange,
+                          canRead: permissions?.canRead == true,
                         ),
                 ),
               ),
@@ -132,13 +149,18 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
-            Text('Error al cargar conteos: $e'),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              onPressed: () => ref.invalidate(conteosDisponiblesProvider),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
+            Text(
+              permissions?.canRead == false
+                  ? 'No tienes permiso de lectura para Capturas'
+                  : 'Error al cargar conteos: $e',
             ),
+            const SizedBox(height: 12),
+            if (permissions?.canRead == true)
+              ElevatedButton.icon(
+                onPressed: () => ref.invalidate(conteosDisponiblesProvider),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
           ],
         ),
       ),
@@ -148,11 +170,14 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
   Widget _buildConteoDropdown(List<ConteoDisponible> conteos) {
     String label = _selectedCont ?? '';
     if (conteos.isNotEmpty) {
-      final selected = conteos.firstWhere(
-        (c) => (c.cont ?? c.tokenreg) == _selectedCont,
-        orElse: () => conteos.first,
+      final matches = conteos.where(
+        (c) => capturaKey(c.cont ?? c.tokenreg, c.suc ?? '') == _selectedCont,
       );
-      label = '${selected.cont ?? selected.tokenreg} · ${selected.suc ?? '-'} · ${selected.estado ?? ''}';
+      if (matches.length == 1) {
+        final selected = matches.single;
+        label =
+            '${selected.cont ?? selected.tokenreg} · ${selected.suc ?? '-'} · ${selected.estado ?? ''}';
+      }
     }
 
     return TextFormField(
@@ -181,7 +206,8 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
                 (alm) => ChoiceChip(
                   label: Text(alm),
                   selected: _almacenFilter == alm,
-                  onSelected: (v) => v ? _applyFilter(almacen: alm, resetPage: true) : null,
+                  onSelected: (v) =>
+                      v ? _applyFilter(almacen: alm, resetPage: true) : null,
                 ),
               )
               .toList(),
@@ -264,8 +290,11 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
   CapturaListQuery? _buildQuery() {
     final cont = _selectedCont;
     if (cont == null || cont.trim().isEmpty) return null;
+    final parts = capturaParts(cont.trim());
+    if (parts.length != 2 || parts[1].isEmpty) return null;
     return CapturaListQuery(
-      cont: cont.trim(),
+      cont: parts[0],
+      suc: parts[1],
       almacen: _almacenFilter,
       upc: _upcCtrl.text.trim(),
       page: _page,
@@ -274,10 +303,34 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
   }
 
   void _syncSelection(List<ConteoDisponible> conteos) {
-    if (_selectedCont != null && _selectedCont!.isNotEmpty) return;
-    if (conteos.isEmpty) return;
-    final first = conteos.first;
-    _selectedCont = first.cont ?? first.tokenreg;
+    final selected = _selectedCont;
+    if (selected != null &&
+        capturaParts(selected).length == 2 &&
+        conteos.any(
+          (c) => capturaKey(c.cont ?? c.tokenreg, c.suc ?? '') == selected,
+        )) {
+      return;
+    }
+    if (selected != null && selected.isNotEmpty) {
+      if (capturaParts(selected).length == 2) {
+        _selectedCont = null;
+        return;
+      }
+      final matches = conteos
+          .where(
+            (c) =>
+                (c.cont ?? c.tokenreg) == selected && (c.suc ?? '').isNotEmpty,
+          )
+          .toList();
+      if (matches.length == 1) {
+        _selectedCont = capturaKey(
+          matches.single.cont ?? matches.single.tokenreg,
+          matches.single.suc!,
+        );
+      }
+      return;
+    }
+    // Sin selección válida, regresar a Capturas para elegir explícitamente.
   }
 
   Future<void> _openScanner() async {
@@ -317,11 +370,15 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
                 if (raw == null || raw.isEmpty) continue;
 
                 final format = barcode.format;
-                final allowed = format == BarcodeFormat.ean13 || format == BarcodeFormat.upcA;
+                final allowed =
+                    format == BarcodeFormat.ean13 ||
+                    format == BarcodeFormat.upcA;
                 if (!allowed) {
                   if (!reportedInvalid) {
                     reportedInvalid = true;
-                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Código no válido')));
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Código no válido')),
+                    );
                   }
                   continue;
                 }
@@ -375,10 +432,15 @@ class _DetalleCapturaPageState extends ConsumerState<DetalleCapturaPage> {
 }
 
 class _CapturasList extends ConsumerWidget {
-  const _CapturasList({required this.query, required this.onPageChange});
+  const _CapturasList({
+    required this.query,
+    required this.onPageChange,
+    required this.canRead,
+  });
 
   final CapturaListQuery query;
   final void Function(int newPage) onPageChange;
+  final bool canRead;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -390,7 +452,11 @@ class _CapturasList extends ConsumerWidget {
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-            children: const [Text('No hay capturas para este conteo con los filtros actuales.')],
+            children: const [
+              Text(
+                'No hay capturas para este conteo con los filtros actuales.',
+              ),
+            ],
           );
         }
 
@@ -404,13 +470,17 @@ class _CapturasList extends ConsumerWidget {
               Row(
                 children: [
                   OutlinedButton.icon(
-                    onPressed: res.page > 1 ? () => onPageChange(res.page - 1) : null,
+                    onPressed: res.page > 1
+                        ? () => onPageChange(res.page - 1)
+                        : null,
                     icon: const Icon(Icons.chevron_left),
                     label: const Text('Anterior'),
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton.icon(
-                    onPressed: res.page < res.totalPages ? () => onPageChange(res.page + 1) : null,
+                    onPressed: res.page < res.totalPages
+                        ? () => onPageChange(res.page + 1)
+                        : null,
                     icon: const Icon(Icons.chevron_right),
                     label: const Text('Siguiente'),
                   ),
@@ -431,11 +501,12 @@ class _CapturasList extends ConsumerWidget {
         children: [
           Text('Error al cargar capturas: $e'),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => ref.invalidate(capturasListProvider(query)),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Reintentar'),
-          ),
+          if (canRead)
+            OutlinedButton.icon(
+              onPressed: () => ref.invalidate(capturasListProvider(query)),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
         ],
       ),
     );
@@ -493,16 +564,26 @@ class _CapturaTile extends StatelessWidget {
           child: Row(
             children: [
               _CaptureCell(width: 120, child: Text(item.art)),
-              _CaptureCell(width: 150, child: Text(item.upc?.isNotEmpty == true ? item.upc! : '-')),
+              _CaptureCell(
+                width: 150,
+                child: Text(item.upc?.isNotEmpty == true ? item.upc! : '-'),
+              ),
               _CaptureCell(
                 width: 100,
-                child: Text('${fmt(item.cantidad)}${item.tipoMov != null ? ' (${item.tipoMov})' : ''}'),
+                child: Text(
+                  '${fmt(item.cantidad)}${item.tipoMov != null ? ' (${item.tipoMov})' : ''}',
+                ),
               ),
               _CaptureCell(width: 90, child: Text('${item.idUsuario ?? '-'}')),
-              _CaptureCell(width: 220, child: Text(item.fcnr?.toIso8601String() ?? '-')),
+              _CaptureCell(
+                width: 220,
+                child: Text(item.fcnr?.toIso8601String() ?? '-'),
+              ),
               _CaptureCell(
                 width: 90,
-                child: item.almacen.isNotEmpty ? Chip(label: Text(item.almacen)) : const Text('-'),
+                child: item.almacen.isNotEmpty
+                    ? Chip(label: Text(item.almacen))
+                    : const Text('-'),
               ),
             ],
           ),
@@ -517,7 +598,9 @@ class _CapturasHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final headerStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold);
+    final headerStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold);
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -550,10 +633,7 @@ class _CaptureCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      child: child,
-    );
+    return SizedBox(width: width, child: child);
   }
 }
 

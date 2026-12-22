@@ -18,7 +18,6 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   static const _branchManagerRoleId = 13008;
   late final TabController _tabs;
   late final bool _isBranchManager;
-  late final String? _assignedSuc;
   final _oc = TextEditingController();
   final _dateFilter = TextEditingController();
   String? _selectedDateIso;
@@ -50,9 +49,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
     super.initState();
     final auth = ref.read(authControllerProvider);
     _isBranchManager = auth.roleId == _branchManagerRoleId;
-    final authSuc = auth.suc?.trim().toUpperCase();
-    _assignedSuc = authSuc == null || authSuc.isEmpty ? null : authSuc;
-    _suc = _isBranchManager ? _assignedSuc : null;
+    _suc = null;
     _tabs = TabController(length: _isBranchManager ? 1 : 3, vsync: this)
       ..addListener(() {
         if (!_tabs.indexIsChanging) {
@@ -68,9 +65,21 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
         }
       });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadProviders();
-      _loadSucursales();
+      _loadInitialCatalogs();
     });
+  }
+
+  Future<bool> _hasReadPermission() async {
+    try {
+      return (await ref.read(recepcionesCrudPermissionProvider.future)).canRead;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _loadInitialCatalogs() async {
+    if (!await _hasReadPermission() || !mounted) return;
+    await Future.wait([_loadProviders(), _loadSucursales()]);
   }
 
   @override
@@ -84,6 +93,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   }
 
   Future<void> _loadSucursales() async {
+    if (!await _hasReadPermission()) return;
     try {
       final rows = await ref.read(recepcionesApiProvider).sucursales();
       final values =
@@ -105,6 +115,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   }
 
   Future<void> _load() async {
+    if (!await _hasReadPermission() || !mounted) return;
     if (_loading) return;
     setState(() {
       _loading = true;
@@ -142,6 +153,37 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(recepcionesCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (permissionAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Recepción de mercancías')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('No fue posible verificar permisos de Recepciones.'),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    ref.invalidate(recepcionesCrudPermissionProvider),
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (permissionAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Recepción de mercancías')),
+        body: const Center(
+          child: Text('No tienes permiso de consulta para Recepciones.'),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Recepción de mercancías'),
@@ -262,7 +304,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
               onTap: _pickDate,
             ),
           ),
-          if (!_isBranchManager)
+          if (!_isBranchManager || _sucursales.length > 1)
             SizedBox(
               width: 210,
               child: DropdownButtonFormField<String>(
@@ -525,6 +567,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   }
 
   Future<void> _loadProviders() async {
+    if (!await _hasReadPermission()) return;
     try {
       final rows = await ref.read(recepcionesApiProvider).proveedores();
       if (mounted) {
@@ -556,7 +599,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
     setState(() {
       _selectedDateIso = null;
       _providerId = null;
-      _suc = _isBranchManager ? _assignedSuc : null;
+      _suc = null;
       _filterRevision += 1;
       _hasFilteredPending = false;
       _pending = null;
@@ -722,6 +765,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   }
 
   Future<void> _openOrder(RecepcionOrden order) async {
+    if (!await _hasReadPermission() || !mounted) return;
     final accounted = await context.push<bool>(
       '/modulos/recepciones/${order.nped}',
     );
@@ -824,6 +868,7 @@ class _RecepcionesPageState extends ConsumerState<RecepcionesPage>
   }
 
   Future<void> _showDocument(String docrec) async {
+    if (!await _hasReadPermission() || !mounted) return;
     showDialog<void>(
       context: context,
       barrierDismissible: false,

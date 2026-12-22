@@ -75,6 +75,9 @@ class FacturacionApi {
 
   final Dio dio;
 
+  Options _quadrumVistaOptions() =>
+      Options(headers: const {'x-ioe-vista': 'quadrum'});
+
   String _folioPath(String idFol) => Uri.encodeComponent(idFol.trim());
   Map<String, dynamic> _asMap(dynamic value) =>
       Map<String, dynamic>.from((value as Map?) ?? const <String, dynamic>{});
@@ -118,6 +121,7 @@ class FacturacionApi {
     final res = await dio.get(
       '/facturacion/pendientes',
       queryParameters: query,
+      options: _quadrumVistaOptions(),
     );
     final data = res.data;
     if (data is List) {
@@ -143,6 +147,7 @@ class FacturacionApi {
     final res = await dio.post(
       '/facturacion/pendientes/validar-idfols',
       data: <String, dynamic>{'idFols': ids},
+      options: _quadrumVistaOptions(),
     );
     return _asMap(res.data);
   }
@@ -154,6 +159,7 @@ class FacturacionApi {
     final res = await dio.post(
       '/facturacion/pendientes/idfols',
       data: <String, dynamic>{'idFols': ids},
+      options: _quadrumVistaOptions(),
     );
     return FacturacionPendientesPage.fromJson(res.data);
   }

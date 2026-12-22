@@ -5,6 +5,7 @@ import 'package:ioe_app/core/api_error.dart';
 import 'retiro_efectivo_page.dart';
 import 'retiros_models.dart';
 import 'retiros_providers.dart';
+import 'retiro_access_status.dart';
 
 class RetiroDetallePage extends ConsumerStatefulWidget {
   const RetiroDetallePage({super.key, required this.idret});
@@ -28,6 +29,11 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(retirosCrudProvider);
+    final crud = permissions.asData?.value;
+    if (crud == null || !crud.canRead) {
+      return retiroAccessStatus(ref, permissions);
+    }
     final detailAsync = ref.watch(retiroDetailProvider(widget.idret));
     final formsAsync = ref.watch(retirosFormasCatalogProvider);
 
@@ -86,7 +92,7 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
                               ),
                             )
                             .toList(growable: false),
-                        onChanged: isAbierto && !_saving
+                        onChanged: crud.canUpdate && isAbierto && !_saving
                             ? (value) {
                                 setState(() {
                                   _selectedForma = value;
@@ -107,7 +113,7 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
-                          enabled: isAbierto && !_saving,
+                          enabled: crud.canUpdate && isAbierto && !_saving,
                           decoration: const InputDecoration(
                             labelText: 'Importe',
                             border: OutlineInputBorder(),
@@ -118,7 +124,7 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
                       const SizedBox(height: 10),
                       FilledButton.icon(
                         onPressed:
-                            isAbierto && !_saving && forms.isNotEmpty && selectedForma != null
+                            crud.canUpdate && isAbierto && !_saving && forms.isNotEmpty && selectedForma != null
                                 ? () => _addDetalle(selectedForma)
                                 : null,
                         icon: _saving
@@ -153,7 +159,7 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
                         ...detail.detalles.map(
                           (item) => _DetalleTile(
                             item: item,
-                            canEdit: isAbierto && !_saving,
+                            canEdit: crud.canDelete && isAbierto && !_saving,
                             onOpenEfectivo: item.isEfectivo
                                 ? () {
                                     _openEfectivo(
@@ -171,7 +177,7 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
-                onPressed: isAbierto && !_saving ? _finalize : null,
+                onPressed: crud.canUpdate && isAbierto && !_saving ? _finalize : null,
                 icon: _saving
                     ? const SizedBox(
                         width: 14,
@@ -248,6 +254,11 @@ class _RetiroDetallePageState extends ConsumerState<RetiroDetallePage> {
     );
     if (confirm != true || !mounted) return;
 
+    final crud = ref.read(retirosCrudProvider).asData?.value;
+    if (crud == null || !crud.canRead || !crud.canDelete) {
+      _showError('Se requiere permiso de lectura y eliminación de retiros');
+      return;
+    }
     setState(() => _saving = true);
     try {
       await ref.read(retirosApiProvider).deleteDetalle(idfor);

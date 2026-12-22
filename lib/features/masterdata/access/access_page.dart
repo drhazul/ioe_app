@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../masterdata_page.dart';
 
-class AccessPage extends StatelessWidget {
+class AccessPage extends ConsumerWidget {
   const AccessPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = ref.watch(masterDataTotalProvider).asData?.value == true;
     return Scaffold(
       appBar: AppBar(title: const Text('Accesos')),
       body: ListView(
@@ -17,10 +20,6 @@ class AccessPage extends StatelessWidget {
           ListTile(
             title: const Text('Grupos de módulos (Backend)'),
             onTap: () => context.go('/masterdata/access/grupos-back'),
-          ),
-          ListTile(
-            title: const Text('Permisos por Rol (Backend)'),
-            onTap: () => context.go('/masterdata/access/permisos-rol-back'),
           ),
           const Divider(height: 24),
           ListTile(
@@ -40,10 +39,11 @@ class AccessPage extends StatelessWidget {
             onTap: () =>
                 context.go('/masterdata/access/enrolamiento-front-usr'),
           ),
-          ListTile(
-            title: const Text('Compartir colaboradores entre sucursales'),
-            onTap: () => context.go('/masterdata/access/suc-colab-acceso'),
-          ),
+          if (total)
+            ListTile(
+              title: const Text('Compartir colaboradores entre sucursales'),
+              onTap: () => context.go('/masterdata/access/suc-colab-acceso'),
+            ),
         ],
       ),
     );

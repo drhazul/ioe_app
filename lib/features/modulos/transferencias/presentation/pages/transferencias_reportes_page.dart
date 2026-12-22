@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../../core/auth/auth_controller.dart';
 import '../../domain/transferencia_models.dart';
 import '../../providers/transferencia_provider.dart';
 
@@ -37,8 +36,23 @@ class _TransferenciasReportesPageState
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(authControllerProvider);
-    final isJefeInventarios = auth.roleId == 2;
+    final permissionAsync = ref.watch(
+      transferenciaReportCrudPermissionProvider,
+    );
+    if (permissionAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Reportes traspaso entre sucursales')),
+        body: const Center(
+          child: Text(
+            'No tienes permiso de consulta para Reportes de transferencia.',
+          ),
+        ),
+      );
+    }
     final filters = TransferenciaFilters(
       doc: _doc,
       usuario: _usuario,
@@ -50,7 +64,7 @@ class _TransferenciasReportesPageState
     final asyncList = _hasAppliedFilters
         ? ref.watch(transferenciaReportesProvider(filters))
         : null;
-    final asyncSucursales = ref.watch(transferenciaSucursalesProvider);
+    final asyncSucursales = ref.watch(transferenciaReportesSucursalesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -65,9 +79,10 @@ class _TransferenciasReportesPageState
           ),
         ],
       ),
-      body: !isJefeInventarios
+      body: asyncSucursales.error is DioException &&
+              (asyncSucursales.error as DioException).response?.statusCode == 403
           ? const Center(
-              child: Text('Modulo reservado para jefe de inventarios.'),
+              child: Text('Sin autorización para consultar reportes de transferencia.'),
             )
           : Column(
               children: [
@@ -123,6 +138,7 @@ class _TransferenciasReportesPageState
                       SizedBox(
                         width: 170,
                         child: DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _estatus,
                           isDense: true,
                           decoration: const InputDecoration(
@@ -147,6 +163,7 @@ class _TransferenciasReportesPageState
                                     .toList()
                                   ..sort();
                             return DropdownButtonFormField<String>(
+                              isExpanded: true,
                               initialValue: _suc,
                               isDense: true,
                               decoration: const InputDecoration(

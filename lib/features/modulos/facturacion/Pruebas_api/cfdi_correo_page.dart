@@ -6,6 +6,7 @@ import 'package:ioe_app/core/api_error.dart';
 import 'cfdi_correo_providers.dart';
 import 'correo_oauth_launcher.dart';
 import 'correo_envio_id.dart';
+import 'facturacion_quadrum_providers.dart';
 
 class CfdiCorreoPage extends ConsumerStatefulWidget {
   const CfdiCorreoPage({super.key});
@@ -37,9 +38,11 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
   }
 
   Future<void> _guardar({
+    required bool canUpdate,
     required bool automatico,
     required String nombre,
   }) async {
+    if (!canUpdate) return;
     setState(() => _guardando = true);
     try {
       await ref
@@ -60,7 +63,8 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
     }
   }
 
-  Future<void> _conectar() async {
+  Future<void> _conectar({required bool canUpdate}) async {
+    if (!canUpdate) return;
     setState(() => _conectando = true);
     try {
       final resultado = await abrirUrlOAuth(
@@ -105,7 +109,8 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
     }
   }
 
-  Future<void> _probar() async {
+  Future<void> _probar({required bool canUpdate}) async {
+    if (!canUpdate) return;
     final destinatarioCtrl = TextEditingController();
     final destinatario = await showDialog<String>(
       context: context,
@@ -156,7 +161,8 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
     }
   }
 
-  Future<void> _reintentar(Object? valorId) async {
+  Future<void> _reintentar(Object? valorId, {required bool canUpdate}) async {
+    if (!canUpdate) return;
     try {
       final id = correoEnvioId(valorId);
       await ref.read(cfdiCorreoApiProvider).reintentar(id);
@@ -172,6 +178,41 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(cfdiCorreoCrudPermissionProvider);
+    return permissionAsync.when(
+      data: (permission) => permission.canRead
+          ? _buildAuthorizedContent(canUpdate: permission.canUpdate)
+          : Scaffold(
+              appBar: AppBar(title: const Text('Correo · FACTURA_QUADRUM')),
+              body: const Center(
+                child: Text(
+                  'No tienes permiso de lectura para el correo QUADRUM.',
+                ),
+              ),
+            ),
+      loading: () => Scaffold(
+        appBar: AppBar(title: const Text('Correo · FACTURA_QUADRUM')),
+        body: const Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, _) => Scaffold(
+        appBar: AppBar(title: const Text('Correo · FACTURA_QUADRUM')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              apiErrorMessage(
+                error,
+                fallback: 'No se pudieron validar permisos de correo.',
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAuthorizedContent({required bool canUpdate}) {
     final configAsync = ref.watch(cfdiCorreoConfigProvider);
     final enviosAsync = ref.watch(cfdiCorreoEnviosProvider);
 
@@ -245,7 +286,9 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                         runSpacing: 8,
                         children: [
                           FilledButton.icon(
-                            onPressed: _conectando ? null : _conectar,
+                            onPressed: !canUpdate || _conectando
+                                ? null
+                                : () => _conectar(canUpdate: canUpdate),
                             icon: _conectando
                                 ? const SizedBox(
                                     width: 16,
@@ -262,7 +305,9 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                             ),
                           ),
                           OutlinedButton.icon(
-                            onPressed: !conectado || _probando ? null : _probar,
+                            onPressed: !canUpdate || !conectado || _probando
+                                ? null
+                                : () => _probar(canUpdate: canUpdate),
                             icon: const Icon(Icons.send),
                             label: Text(
                               _probando ? 'Enviando...' : 'Enviar prueba',
@@ -288,6 +333,7 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                       const SizedBox(height: 8),
                       TextField(
                         controller: _nombreCtrl,
+                        enabled: canUpdate,
                         maxLength: 100,
                         decoration: const InputDecoration(
                           labelText: 'Nombre visible del remitente',
@@ -300,9 +346,10 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                           'Adjunta XML original y representación PDF al EMAILRECEPTOR del cliente.',
                         ),
                         value: automatico,
-                        onChanged: !conectado || _guardando
+                        onChanged: !canUpdate || !conectado || _guardando
                             ? null
                             : (value) => _guardar(
+                                canUpdate: canUpdate,
                                 automatico: value,
                                 nombre: _nombreCtrl.text,
                               ),
@@ -310,9 +357,10 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: FilledButton(
-                          onPressed: _guardando
+                          onPressed: !canUpdate || _guardando
                               ? null
                               : () => _guardar(
+                                  canUpdate: canUpdate,
                                   automatico: automatico,
                                   nombre: _nombreCtrl.text,
                                 ),
@@ -348,7 +396,10 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
                     ? const Text('Todavía no hay envíos registrados.')
                     : Column(
                         children: envios
-                            .map((envio) => _envioTile(envio))
+                            .map(
+                              (envio) =>
+                                  _envioTile(envio, canUpdate: canUpdate),
+                            )
                             .toList(),
                       ),
               ),
@@ -359,7 +410,7 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
     );
   }
 
-  Widget _envioTile(Map<String, dynamic> envio) {
+  Widget _envioTile(Map<String, dynamic> envio, {required bool canUpdate}) {
     final estado = (envio['estado'] ?? '').toString();
     final permiteReintento = {
       'REINTENTABLE',
@@ -383,7 +434,9 @@ class _CfdiCorreoPageState extends ConsumerState<CfdiCorreoPage> {
         trailing: permiteReintento
             ? IconButton(
                 tooltip: 'Reintentar',
-                onPressed: () => _reintentar(envio['id']),
+                onPressed: canUpdate
+                    ? () => _reintentar(envio['id'], canUpdate: canUpdate)
+                    : null,
                 icon: const Icon(Icons.refresh),
               )
             : null,

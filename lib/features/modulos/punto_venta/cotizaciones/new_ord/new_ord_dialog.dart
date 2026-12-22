@@ -5,13 +5,15 @@ import 'new_ord_models.dart';
 Future<NewOrdDialogResult?> showNewOrdDialog(
   BuildContext context, {
   required NewOrdDialogPayload payload,
+  bool canDeleteOrd = false,
   Future<String> Function(NewOrdDialogResult result)? onSubmit,
   Future<String> Function(NewOrdDialogResult result)? onDelete,
   Future<NewOrdRelationAuthorization> Function(String passwordSupervisor)?
   onAuthorizeRelation,
 }) async {
-  final canDelete = (payload.ordExistente ?? '').trim().isNotEmpty;
-  final canAuthorizeRelation = !canDelete && onAuthorizeRelation != null;
+  final hasOrd = (payload.ordExistente ?? '').trim().isNotEmpty;
+  final canDelete = hasOrd && canDeleteOrd;
+  final canAuthorizeRelation = !hasOrd && onAuthorizeRelation != null;
 
   String selectedTipo =
       kOrdTipos.contains(payload.tipoInicial.trim().toUpperCase())

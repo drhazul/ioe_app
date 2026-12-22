@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
 
-import '../../../../../core/auth/auth_controller.dart';
 import '../../domain/merma_models.dart';
 import '../../providers/merma_catalogs_provider.dart';
 import '../../providers/merma_provider.dart';
@@ -35,22 +34,28 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
   @override
   Widget build(BuildContext context) {
     final asyncDoc = ref.watch(mermaDetalleProvider(widget.docmer));
-    final roleName = ref.watch(mermaCurrentRoleNameProvider).valueOrNull ?? '';
-    final auth = ref.watch(authControllerProvider);
-    final roleId = auth.roleId ?? 0;
-    final username = (auth.username ?? '').trim().toUpperCase();
-    final isAdmin = _isAdminRole(
-      roleName: roleName,
-      roleId: roleId,
-      username: username,
-    );
+    final contexto = ref.watch(mermaContextoProvider);
+    if (contexto.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (contexto.hasError || contexto.valueOrNull == null) {
+      return const Scaffold(
+        body: Center(child: Text('No se pudo cargar el acceso de merma')),
+      );
+    }
+    final roleName = contexto.valueOrNull!.roleName;
+    final isAdmin = contexto.valueOrNull!.isAdmin;
+    final crud = ref.watch(mermaGestionCrudPermissionProvider).valueOrNull;
+    final canCreate = crud?.canCreate == true;
+    final canUpdate = crud?.canUpdate == true;
+    final canDelete = crud?.canDelete == true;
     final asyncMotivos = ref.watch(mermaMotivosProvider);
     final asyncAreas = ref.watch(mermaAreasProvider);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
-        final allow = await _handleExit();
+        final allow = await _handleExit(canDelete: canDelete);
         if (!mounted || !allow) return;
         Navigator.of(this.context).pop();
       },
@@ -60,7 +65,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () async {
-              final allow = await _handleExit();
+              final allow = await _handleExit(canDelete: canDelete);
               if (!mounted || !allow) return;
               Navigator.of(this.context).pop();
             },
@@ -100,7 +105,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (!onlyPrintMode && _editable(doc))
+                    if (!onlyPrintMode && _editable(doc) && canCreate)
                       FilledButton.icon(
                         onPressed: () => _addItem(
                           context,
@@ -112,7 +117,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                         icon: const Icon(Icons.add),
                         label: const Text('Agregar artículo'),
                       ),
-                    if (!onlyPrintMode && _editable(doc))
+                    if (!onlyPrintMode && _editable(doc) && canUpdate)
                       OutlinedButton.icon(
                         onPressed: () =>
                             _solicitarAutorizacion(context, ref, doc),
@@ -121,7 +126,8 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                       ),
                     if (!onlyPrintMode &&
                         doc.idEstatus == 2 &&
-                        !_isEncargadoMermaRole(roleName))
+                        !_isEncargadoMermaRole(roleName) &&
+                        canUpdate)
                       OutlinedButton.icon(
                         onPressed: () => _revisar(context, ref, doc),
                         icon: const Icon(Icons.rule),
@@ -129,7 +135,8 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                       ),
                     if (!onlyPrintMode &&
                         doc.idEstatus == 2 &&
-                        !_isEncargadoMermaRole(roleName))
+                        !_isEncargadoMermaRole(roleName) &&
+                        canUpdate)
                       FilledButton.icon(
                         onPressed: () => _contabilizar(context, ref, doc),
                         icon: const Icon(Icons.check_circle),
@@ -137,6 +144,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                       ),
                     if (!onlyPrintMode &&
                         !_hideExtraButtonsForEncargado(roleName) &&
+                        canUpdate &&
                         (doc.idEstatus == 1 ||
                             doc.idEstatus == 2 ||
                             doc.idEstatus == 4))
@@ -147,6 +155,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                           label: const Text('Anular'),
                         ),
                     if (doc.idEstatus == 5 &&
+                        crud?.canRead == true &&
                         _canPrintEtiqueta(roleName, isAdmin))
                       FilledButton.icon(
                         onPressed: () =>
@@ -162,7 +171,9 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                   documentArea: doc.areaM,
                   readOnly: onlyPrintMode ? true : !_editable(doc),
                   showEvidenceColumn: true,
-                  onEdit: onlyPrintMode
+                  showEditAction: canUpdate,
+                  showDeleteAction: canDelete,
+                  onEdit: onlyPrintMode || !canUpdate
                       ? null
                       : _editable(doc)
                       ? (item) => _editItem(
@@ -174,7 +185,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
                           asyncAreas,
                         )
                       : null,
-                  onDelete: onlyPrintMode
+                  onDelete: onlyPrintMode || !canDelete
                       ? null
                       : _editable(doc)
                       ? (item) => _removeItem(context, ref, doc, item)
@@ -215,16 +226,7 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     return role.contains('ENCARGADO DE SUCURSAL');
   }
 
-  bool _isAdminRole({
-    required String roleName,
-    required int roleId,
-    required String username,
-  }) {
-    if (roleId == 0 || roleId == 1 || username == 'ADMIN') return true;
-    return roleName.trim().toUpperCase().contains('ADMIN');
-  }
-
-  Future<bool> _handleExit() async {
+  Future<bool> _handleExit({required bool canDelete}) async {
     if (_processingExit) return false;
     if (!widget.createdFromNew) return true;
 
@@ -256,11 +258,12 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
             onPressed: () => Navigator.of(ctx).pop(_ExitDecision.save),
             child: const Text('Guardar'),
           ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(ctx).pop(_ExitDecision.cancelCreation),
-            child: const Text('Cancelar creación'),
-          ),
+          if (canDelete)
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(ctx).pop(_ExitDecision.cancelCreation),
+              child: const Text('Cancelar creación'),
+            ),
         ],
       ),
     );
@@ -274,7 +277,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
 
     _processingExit = true;
     try {
-      await ref.read(mermaApiProvider).deleteMerma(widget.docmer);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).deleteMerma(widget.docmer),
+        canDelete: true,
+      );
       // Invalida todas las combinaciones del family para evitar listas stale
       // cuando gestion esta usando otra llave (sucursal/filtros).
       ref.invalidate(mermaGestionCabecerasProvider);
@@ -317,16 +324,21 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     );
     if (payload == null) return;
     try {
-      final api = ref.read(mermaApiProvider);
-      await api.addDetalle(
-        doc.docmer,
-        art: (payload['art'] ?? '').toString(),
-        ctd: (payload['ctd'] as num).toDouble(),
-        motM: (payload['motM'] as num).toInt(),
-        areaM: (payload['areaM'] ?? '').toString(),
-        respM: (payload['respM'] ?? '').toString(),
-        obsM: (payload['obsM'] ?? '').toString(),
-        eviM: (payload['eviM'] ?? '').toString(),
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref
+            .read(mermaApiProvider)
+            .addDetalle(
+              doc.docmer,
+              art: (payload['art'] ?? '').toString(),
+              ctd: (payload['ctd'] as num).toDouble(),
+              motM: (payload['motM'] as num).toInt(),
+              areaM: (payload['areaM'] ?? '').toString(),
+              respM: (payload['respM'] ?? '').toString(),
+              obsM: (payload['obsM'] ?? '').toString(),
+              eviM: (payload['eviM'] ?? '').toString(),
+            ),
+        canCreate: true,
       );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
@@ -365,16 +377,21 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     );
     if (payload == null) return;
     try {
-      final api = ref.read(mermaApiProvider);
-      await api.updateDetalle(
-        doc.docmer,
-        item.idpd,
-        ctd: (payload['ctd'] as num).toDouble(),
-        motM: (payload['motM'] as num).toInt(),
-        areaM: (payload['areaM'] ?? '').toString(),
-        respM: (payload['respM'] ?? '').toString(),
-        obsM: (payload['obsM'] ?? '').toString(),
-        eviM: (payload['eviM'] ?? '').toString(),
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref
+            .read(mermaApiProvider)
+            .updateDetalle(
+              doc.docmer,
+              item.idpd,
+              ctd: (payload['ctd'] as num).toDouble(),
+              motM: (payload['motM'] as num).toInt(),
+              areaM: (payload['areaM'] ?? '').toString(),
+              respM: (payload['respM'] ?? '').toString(),
+              obsM: (payload['obsM'] ?? '').toString(),
+              eviM: (payload['eviM'] ?? '').toString(),
+            ),
+        canUpdate: true,
       );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
@@ -410,7 +427,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     );
     if (ok != true) return;
     try {
-      await ref.read(mermaApiProvider).removeDetalle(doc.docmer, item.idpd);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).removeDetalle(doc.docmer, item.idpd),
+        canDelete: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
       if (!context.mounted) return;
@@ -426,7 +447,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     MermaDocModel doc,
   ) async {
     try {
-      await ref.read(mermaApiProvider).solicitarAutorizacion(doc.docmer);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).solicitarAutorizacion(doc.docmer),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
       if (!context.mounted) return;
@@ -447,7 +472,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     );
     if (obs == null) return;
     try {
-      await ref.read(mermaApiProvider).revisar(doc.docmer, obs);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).revisar(doc.docmer, obs),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
       if (!context.mounted) return;
@@ -484,8 +513,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     if (confirm != true) return;
 
     try {
-      final api = ref.read(mermaApiProvider);
-      await api.contabilizar(doc.docmer);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).contabilizar(doc.docmer),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
       if (!context.mounted) return;
@@ -506,7 +538,11 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     );
     if (obs == null) return;
     try {
-      await ref.read(mermaApiProvider).anular(doc.docmer, obs);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).anular(doc.docmer, obs),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
     } catch (e) {
       if (!context.mounted) return;
@@ -522,7 +558,12 @@ class _MermaDetailPageState extends ConsumerState<MermaDetailPage> {
     String docmer,
   ) async {
     try {
-      final data = await ref.read(mermaApiProvider).etiqueta(docmer);
+      await requireMermaAccess(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+      );
+      final data = await ref
+          .read(mermaApiProvider)
+          .etiqueta(docmer, vista: 'gestion');
       if (!context.mounted) return;
       await showDialog<void>(
         context: context,

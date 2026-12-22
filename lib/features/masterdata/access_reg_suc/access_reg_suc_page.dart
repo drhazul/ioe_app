@@ -1,3 +1,4 @@
+import 'package:ioe_app/features/masterdata/access/access_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,8 +6,6 @@ import '../access/access_models.dart';
 import '../access/access_providers.dart';
 import '../sucursales/sucursales_models.dart';
 import '../sucursales/sucursales_providers.dart';
-import '../users/users_models.dart';
-import '../users/users_providers.dart';
 import 'access_reg_suc_models.dart';
 import 'access_reg_suc_providers.dart';
 
@@ -252,11 +251,15 @@ class _AccessRegSucListState extends State<_AccessRegSucList> {
     required Set<String> selectedSucursales,
     required String successMessage,
   }) async {
+    if (!mounted || !canWriteAccess(context)) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final api = container.read(accessRegSucApiProvider);
+    var hasChanges = false;
     try {
-      final api = widget.ref.read(accessRegSucApiProvider);
-      var hasChanges = false;
-
       for (final suc in selectedSucursales) {
+        if (!mounted || !canWriteAccess(context)) {
+          throw StateError('Autorización revocada');
+        }
         final existing = previousBySucursal[suc];
         if (existing == null) {
           await api.create({
@@ -273,6 +276,9 @@ class _AccessRegSucListState extends State<_AccessRegSucList> {
       }
 
       for (final entry in previousBySucursal.entries) {
+        if (!mounted || !canWriteAccess(context)) {
+          throw StateError('Autorización revocada');
+        }
         final suc = entry.key;
         final existing = entry.value;
         if (selectedSucursales.contains(suc) || !existing.activo) continue;
@@ -288,15 +294,24 @@ class _AccessRegSucListState extends State<_AccessRegSucList> {
         return;
       }
 
-      widget.ref.invalidate(accessRegSucListProvider(widget.appliedFilters));
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(successMessage)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error al guardar: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            hasChanges
+                ? 'Se guardaron algunos cambios. Error: $e'
+                : 'Error al guardar: $e',
+          ),
+        ),
+      );
+    } finally {
+      if (hasChanges) {
+        invalidateBranchAssignments(container);
+      }
     }
   }
 
@@ -321,35 +336,49 @@ class _AccessRegSucListState extends State<_AccessRegSucList> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
+    if (!mounted || !canWriteAccess(context)) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final api = container.read(accessRegSucApiProvider);
+    var hasChanges = false;
     try {
-      final api = widget.ref.read(accessRegSucApiProvider);
       for (final row in group.bySucursal.values) {
+        if (!mounted || !canWriteAccess(context)) {
+          throw StateError('Autorización revocada');
+        }
         await api.delete(group.modulo, group.usuario, row.suc);
+        hasChanges = true;
       }
       if (!mounted) return;
-      widget.ref.invalidate(accessRegSucListProvider(widget.appliedFilters));
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Vínculos eliminados.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error al eliminar: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            hasChanges
+                ? 'Se eliminaron algunos vínculos. Error: $e'
+                : 'Error al eliminar: $e',
+          ),
+        ),
+      );
+    } finally {
+      if (hasChanges) {
+        invalidateBranchAssignments(container);
+      }
     }
   }
 
   Future<_AccessRegSucCatalogs?> _loadCatalogs() async {
     try {
-      final sucursalesFuture = widget.ref.read(sucursalesListProvider.future);
-      final modulosFuture = widget.ref.read(frontModulosProvider.future);
-      final usuariosFuture = widget.ref.read(usersListProvider.future);
-
-      final sucursales = await sucursalesFuture;
-      final modulosFront = await modulosFuture;
-      final usuariosRaw = await usuariosFuture;
+      final (sucursales, modulosFront, usuariosRaw) = await (
+        widget.ref.read(sucursalesListProvider.future),
+        widget.ref.read(frontModulosProvider.future),
+        widget.ref.read(accessUsersProvider.future),
+      ).wait;
 
       final modulos =
           modulosFront.map(_ModuloOption.fromAccessModuloFront).toList()..sort(
@@ -416,7 +445,7 @@ class _AccessRegSucListState extends State<_AccessRegSucList> {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
-              onPressed: _createGroup,
+              onPressed: canWriteAccess(context) ? _createGroup : null,
               icon: const Icon(Icons.add),
               label: const Text('Vincular'),
             ),
@@ -654,7 +683,7 @@ class _AccessRegSucRow extends StatelessWidget {
               tooltip: 'Vincular sucursales',
             ),
             IconButton(
-              onPressed: onDelete,
+              onPressed: canWriteAccess(context) ? onDelete : null,
               icon: const Icon(Icons.delete, color: Colors.red),
               tooltip: 'Eliminar vínculos',
             ),
@@ -1016,15 +1045,17 @@ class _AccessRegSucEditorDialogState extends State<_AccessRegSucEditorDialog> {
                             ? sucursal.zona!
                             : 'Sin zona',
                       ),
-                      onChanged: (selected) {
-                        setState(() {
-                          if (selected == true) {
-                            _selectedSucursales.add(sucursal.suc);
-                          } else {
-                            _selectedSucursales.remove(sucursal.suc);
-                          }
-                        });
-                      },
+                      onChanged: !canWriteAccess(context)
+                          ? null
+                          : (selected) {
+                              setState(() {
+                                if (selected == true) {
+                                  _selectedSucursales.add(sucursal.suc);
+                                } else {
+                                  _selectedSucursales.remove(sucursal.suc);
+                                }
+                              });
+                            },
                     ),
                 ],
               ),
@@ -1038,26 +1069,28 @@ class _AccessRegSucEditorDialogState extends State<_AccessRegSucEditorDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () {
-            final modulo = _selectedModulo?.trim() ?? '';
-            final usuario = _selectedUsuario?.trim() ?? '';
-            if (modulo.isEmpty || usuario.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Selecciona un módulo y un usuario.'),
-                ),
-              );
-              return;
-            }
-            Navigator.pop(
-              context,
-              _AccessRegSucEditorResult(
-                modulo: modulo,
-                usuario: usuario,
-                selectedSucursales: _selectedSucursales,
-              ),
-            );
-          },
+          onPressed: !canWriteAccess(context)
+              ? null
+              : () {
+                  final modulo = _selectedModulo?.trim() ?? '';
+                  final usuario = _selectedUsuario?.trim() ?? '';
+                  if (modulo.isEmpty || usuario.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Selecciona un módulo y un usuario.'),
+                      ),
+                    );
+                    return;
+                  }
+                  Navigator.pop(
+                    context,
+                    _AccessRegSucEditorResult(
+                      modulo: modulo,
+                      usuario: usuario,
+                      selectedSucursales: _selectedSucursales,
+                    ),
+                  );
+                },
           child: const Text('Guardar'),
         ),
       ],
@@ -1125,7 +1158,7 @@ class _UsuarioOption {
   final String? sucDesc;
   final String? deptoNombre;
 
-  factory _UsuarioOption.fromUser(UserModel model) {
+  factory _UsuarioOption.fromUser(AccessUser model) {
     return _UsuarioOption(
       username: model.username,
       nombreCompleto: model.displayName,

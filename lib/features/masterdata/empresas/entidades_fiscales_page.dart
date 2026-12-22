@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/auth/auth_controller.dart';
+import '../users/users_providers.dart';
 import 'empresas_providers.dart';
 import 'entidades_fiscales_models.dart';
 
@@ -16,7 +16,32 @@ class EntidadesFiscalesPage extends ConsumerStatefulWidget {
 class _EntidadesFiscalesPageState extends ConsumerState<EntidadesFiscalesPage> {
   @override
   Widget build(BuildContext context) {
-    final isAdmin = ref.watch(authControllerProvider).roleId == 1;
+    final adminCapability = ref.watch(usersAdminCapabilityProvider);
+
+    if (adminCapability.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entidades fiscales')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (adminCapability.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entidades fiscales')),
+        body: Center(
+          child: TextButton(
+            onPressed: () => ref.invalidate(usersAdminCapabilityProvider),
+            child: const Text('Reintentar verificación de acceso'),
+          ),
+        ),
+      );
+    }
+    if (adminCapability.valueOrNull != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Entidades fiscales')),
+        body: const Center(child: Text('Acceso exclusivo de ADMIN.')),
+      );
+    }
+
     final entities = ref.watch(entidadesFiscalesListProvider);
     final branches = ref.watch(sucursalesFiscalesProvider);
 
@@ -34,33 +59,29 @@ class _EntidadesFiscalesPageState extends ConsumerState<EntidadesFiscalesPage> {
           ),
         ],
       ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              onPressed: () => _editEntity(),
-              icon: const Icon(Icons.add),
-              label: const Text('Agregar entidad'),
-            )
-          : null,
-      body: !isAdmin
-          ? const Center(child: Text('Acceso exclusivo de ADMIN.'))
-          : entities.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text('Error: $error')),
-              data: (items) => branches.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(child: Text('Error: $error')),
-                data: (options) => items.isEmpty
-                    ? const Center(
-                        child: Text('No hay entidades fiscales registradas.'),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
-                        itemCount: items.length,
-                        itemBuilder: (context, index) =>
-                            _entityCard(items[index], options),
-                      ),
-              ),
-            ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _editEntity(),
+        icon: const Icon(Icons.add),
+        label: const Text('Agregar entidad'),
+      ),
+      body: entities.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => Center(child: Text('Error: $error')),
+        data: (items) => branches.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => Center(child: Text('Error: $error')),
+          data: (options) => items.isEmpty
+              ? const Center(
+                  child: Text('No hay entidades fiscales registradas.'),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) =>
+                      _entityCard(items[index], options),
+                ),
+        ),
+      ),
     );
   }
 

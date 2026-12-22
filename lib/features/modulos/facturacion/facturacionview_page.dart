@@ -4,12 +4,22 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
-import 'package:ioe_app/features/home/home_providers.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'facturacion_api.dart';
+import 'facturacion_facturado_actions.dart';
 import 'facturacionview_providers.dart';
+
+const _facturacionViewPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_VIEW',
+  backendCode: 'facturacion',
+);
+const _facturacionManagementPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA',
+  backendCode: 'facturacion',
+);
 
 enum _FacturacionColumn {
   selector,
@@ -36,6 +46,8 @@ class FacturacionViewPage extends ConsumerStatefulWidget {
 }
 
 class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
+  Set<String>? _previousAllowedBranches;
+
   // Configuración visual para ajuste en runtime.
   static const double _kMinFontScale = 0.80;
   static const double _kMaxFontScale = 1.40;
@@ -439,14 +451,62 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
       );
     }
 
-    final modulos = providerRef.watch(homeModulesProvider).maybeWhen(
-          data: (data) => data.modulos,
-          orElse: () => const [],
-        );
-    final canManageFacturacion = _canManageFacturacionActions(
-      roleId: auth.roleId,
-      modules: modulos,
+    final permissionAsync = providerRef.watch(
+      effectiveFrontCrudPermissionProvider(_facturacionViewPermissionQuery),
     );
+    if (permissionAsync.isLoading) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (permissionAsync.hasError) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(
+          child: Text('No se pudo consultar el permiso efectivo de FACTURA_VIEW.'),
+        ),
+      );
+    }
+    if (permissionAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(
+          child: Text('No tienes permiso de lectura para FACTURA_VIEW.'),
+        ),
+      );
+    }
+
+    providerRef.watch(facturacionGestionSucursalesProvider);
+
+    final scopeAsync = providerRef.watch(facturacionSucursalesProvider);
+    if (scopeAsync.isLoading) {
+      return Scaffold(appBar: appBar, body: const Center(child: CircularProgressIndicator()));
+    }
+    if (scopeAsync.hasError) {
+      return Scaffold(appBar: appBar, body: const Center(child: Text('No se pudieron consultar las sucursales autorizadas.')));
+    }
+    final allowed = scopeAsync.asData!.value.map((s) => s.suc.trim().toUpperCase()).toSet();
+    final lostBranches = _previousAllowedBranches?.difference(allowed).isNotEmpty ?? false;
+    _previousAllowedBranches = allowed;
+    final applied = providerRef.watch(facturacionFilterSucProvider);
+    final draft = providerRef.watch(facturacionDraftFilterSucProvider);
+    final invalidApplied = applied.trim().isNotEmpty && !allowed.contains(applied.trim().toUpperCase());
+    final invalidDraft = draft.trim().isNotEmpty && !allowed.contains(draft.trim().toUpperCase());
+    if (invalidApplied || invalidDraft || lostBranches) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (invalidApplied && providerRef.read(facturacionFilterSucProvider) == applied) {
+          providerRef.read(facturacionFilterSucProvider.notifier).state = '';
+        }
+        if (invalidDraft && providerRef.read(facturacionDraftFilterSucProvider) == draft) {
+          providerRef.read(facturacionDraftFilterSucProvider.notifier).state = '';
+        }
+        providerRef.read(selectedFacturaIdFolProvider.notifier).state = null;
+        providerRef.read(facturacionPageProvider.notifier).state = 1;
+      });
+      return Scaffold(appBar: appBar, body: const Center(child: CircularProgressIndicator()));
+    }
 
     final pendientesAsync = providerRef.watch(facturasPendientesProvider);
 
@@ -455,6 +515,9 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
       child: Scaffold(
         appBar: appBar,
         body: pendientesAsync.when(
+          skipLoadingOnRefresh: false,
+          skipLoadingOnReload: false,
+          skipError: false,
         data: (pageData) {
           final rows = pageData.data;
           final page = pageData.page;
@@ -486,23 +549,10 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
           final selectedRow = selectedIdFol == null
               ? null
               : _findRowById(rows, selectedIdFol);
-
-          final rawSelectedForUnificacion = providerRef.watch(
-            selectedFacturasUnificacionProvider,
+          final canManageFacturadoActions = _canManageFacturadoActions(
+            providerRef,
+            selectedRow,
           );
-          final visibleIds = rows
-              .map((row) => _pickText(row, const ['IDFOL', 'idfol']).toUpperCase())
-              .where((id) => id != '-')
-              .toSet();
-          final selectedForUnificacion = rawSelectedForUnificacion
-              .where(visibleIds.contains)
-              .toSet();
-          if (!_sameStringSet(rawSelectedForUnificacion, selectedForUnificacion)) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              providerRef.read(selectedFacturasUnificacionProvider.notifier).state =
-                  selectedForUnificacion;
-            });
-          }
 
           if (rows.isEmpty) {
             return Padding(
@@ -514,7 +564,7 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
                     providerRef,
                     selectedIdFol,
                     selectedRow,
-                    canManageActions: canManageFacturacion,
+                    canManageActions: canManageFacturadoActions,
                   ),
                   const SizedBox(height: 12),
                   _buildPaginationBar(
@@ -547,7 +597,7 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
                   ref,
                   selectedIdFol,
                   selectedRow,
-                  canManageActions: canManageFacturacion,
+                  canManageActions: canManageFacturadoActions,
                 ),
                 const SizedBox(height: 12),
                 _buildPaginationBar(
@@ -595,12 +645,8 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
                                       itemCount: rows.length,
                                       separatorBuilder: (_, _) =>
                                           const Divider(height: 1),
-                                      itemBuilder: (_, i) => _buildDataRow(
-                                        providerRef,
-                                        rows[i],
-                                        selectedIdFolsForUnificacion:
-                                            selectedForUnificacion,
-                                      ),
+                                      itemBuilder: (_, i) =>
+                                          _buildDataRow(providerRef, rows[i]),
                                     ),
                                   ),
                                 ),
@@ -1602,7 +1648,6 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
   void _setPage(WidgetRef ref, int page) {
     if (page < 1) return;
     ref.read(selectedFacturaIdFolProvider.notifier).state = null;
-    ref.read(selectedFacturasUnificacionProvider.notifier).state = <String>{};
     ref.read(facturacionPageProvider.notifier).state = page;
   }
 
@@ -1623,7 +1668,6 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
         ref.read(facturacionDraftFilterTipoFactProvider);
 
     _setPage(ref, 1);
-    ref.read(selectedFacturasUnificacionProvider.notifier).state = <String>{};
     ref.invalidate(facturasPendientesProvider);
   }
 
@@ -1648,7 +1692,6 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
 
     ref.read(facturacionFilterInputRevisionProvider.notifier).state++;
     _setPage(ref, 1);
-    ref.read(selectedFacturasUnificacionProvider.notifier).state = <String>{};
     ref.invalidate(facturasPendientesProvider);
   }
 
@@ -1657,13 +1700,13 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
     final draftSuc = ref.watch(facturacionDraftFilterSucProvider);
     final draftEstatus = ref.watch(facturacionDraftFilterEstatusProvider);
     final draftTipoFact = ref.watch(facturacionDraftFilterTipoFactProvider);
-    final sucursales = ref.watch(sucursalesListProvider).maybeWhen(
+    final sucursales = ref.watch(facturacionSucursalesProvider).maybeWhen(
           data: (items) {
             final ordered = [...items];
             ordered.sort((a, b) => a.suc.compareTo(b.suc));
             return ordered;
           },
-          orElse: () => const <SucursalModel>[],
+          orElse: () => const <FacturacionSucursal>[],
         );
     final sucItems = <DropdownMenuItem<String>>[
       const DropdownMenuItem(
@@ -1671,7 +1714,7 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
         child: Text('TODAS'),
       ),
       ...sucursales.map((sucursal) {
-        final desc = (sucursal.desc ?? '').trim();
+        final desc = sucursal.desc.trim();
         final label =
             desc.isEmpty ? sucursal.suc : '${sucursal.suc} - $desc';
         return DropdownMenuItem<String>(
@@ -1908,23 +1951,24 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
                       : () => _onVisualizarPdfXml(ref, selectedIdFol),
                   child: const Text('VISUALIZAR PDF/XML'),
                 ),
-                OutlinedButton(
-                  onPressed: (!canManageActions || selectedIdFol == null)
-                      ? null
-                      : () => _onRefrescarEstado(ref, selectedIdFol),
-                  child: const Text('REFRESCAR ESTADO'),
-                ),
-                OutlinedButton(
-                  onPressed: (!canManageActions || selectedIdFol == null)
-                      ? null
-                      : () => _onReenviarEmail(ref, selectedIdFol),
-                  child: const Text('REENVIAR XML/PDF'),
-                ),
-                OutlinedButton(
-                  onPressed: (!canManageActions || selectedIdFol == null)
-                      ? null
-                      : () => _onCancelar(ref, selectedIdFol),
-                  child: const Text('CANCELAR'),
+                FacturacionFacturadoActions(
+                  canManage: canManageActions,
+                  selectedIdFol: selectedIdFol,
+                  onRefresh: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onRefrescarEstado(ref, selectedIdFol, selectedRow);
+                    }
+                  },
+                  onResend: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onReenviarEmail(ref, selectedIdFol, selectedRow);
+                    }
+                  },
+                  onCancel: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onCancelar(ref, selectedIdFol, selectedRow);
+                    }
+                  },
                 ),
               ],
             ),
@@ -1937,15 +1981,9 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
   Widget _buildDataRow(
     WidgetRef ref,
     Map<String, dynamic> row,
-    {
-    required Set<String> selectedIdFolsForUnificacion,
-  }) {
+  ) {
     final idFol = _pickText(row, const ['IDFOL', 'idfol']);
-    final normalizedIdFol = idFol.toUpperCase();
     final canSelect = idFol != '-';
-    final canSelectForUnificacion = _isRowEligibleForUnificacion(row);
-    final isSelectedForUnificacion =
-        canSelect && selectedIdFolsForUnificacion.contains(normalizedIdFol);
 
     final rfcEmisor = _pickText(row, const ['RFCEMISOR', 'RfcEmisor']);
     final usoCfdi = _pickText(row, const ['USOCFDI', 'UsoCfdi']);
@@ -1996,40 +2034,17 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
                     width: _wSelector,
                     child: Align(
                       alignment: Alignment.center,
-                      child: Wrap(
-                        spacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 24,
-                            child: Checkbox(
-                              value:
-                                  canSelectForUnificacion && isSelectedForUnificacion,
-                              onChanged: canSelectForUnificacion
-                                  ? (value) {
-                                      _toggleUnificacionSelection(
-                                        ref,
-                                        normalizedIdFol,
-                                        value ?? false,
-                                      );
-                                    }
-                                  : null,
-                              visualDensity: VisualDensity.compact,
-                            ),
+                      child: SizedBox(
+                        width: 24,
+                        child: IgnorePointer(
+                          ignoring: !canSelect,
+                          child: Radio<String>(
+                            value: idFol,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                           ),
-                          SizedBox(
-                            width: 24,
-                            child: IgnorePointer(
-                              ignoring: !canSelect,
-                              child: Radio<String>(
-                                value: idFol,
-                                visualDensity: VisualDensity.compact,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -2056,59 +2071,32 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
     );
   }
 
-  void _toggleUnificacionSelection(
+  bool _canManageFacturadoActions(
     WidgetRef ref,
-    String idFol,
-    bool selected,
+    Map<String, dynamic>? row,
   ) {
-    final normalized = idFol.trim().toUpperCase();
-    if (normalized.isEmpty || normalized == '-') return;
-    final current = ref.read(selectedFacturasUnificacionProvider);
-    final next = <String>{...current};
-    if (selected) {
-      next.add(normalized);
-    } else {
-      next.remove(normalized);
-    }
-    ref.read(selectedFacturasUnificacionProvider.notifier).state = next;
-  }
-
-  bool _sameStringSet(Set<String> a, Set<String> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (final value in a) {
-      if (!b.contains(value)) return false;
-    }
-    return true;
-  }
-
-  bool _isRowEligibleForUnificacion(Map<String, dynamic> row) {
-    final idFol = _pickText(row, const ['IDFOL', 'idfol']);
-    if (idFol == '-') return false;
-    final estatus = _pickText(row, const ['ESTATUS', 'estatus']).toUpperCase();
-    final grup = _pickText(row, const ['GRUPMASI', 'grupmasi']).toUpperCase();
-
-    if (estatus.contains('ANULADO')) return false;
-    if (estatus.contains('UNIFICADO')) return false;
-    if (estatus.contains('FACTUR')) return false;
-    if (estatus.contains('EXCEL GEN')) return false;
-    if (grup.startsWith('U')) return false;
-    return estatus == 'PENDIENTE';
-  }
-
-  bool _canManageFacturacionActions({
-    required int? roleId,
-    required List<dynamic> modules,
-  }) {
-    if ((roleId ?? 0) == 1) return true;
-    final codes = modules
-        .map((item) => _asCleanText((item as dynamic).codigo).toUpperCase())
-        .where((code) => code.isNotEmpty)
-        .toSet();
-    return codes.contains('FACTURA') ||
-        codes.contains('FACTURACION') ||
-        codes.contains('PV_FACTURACION') ||
-        codes.contains('FACT_IOE');
+    if (row == null) return false;
+    final permission = ref
+        .read(
+          effectiveFrontCrudPermissionProvider(
+            _facturacionManagementPermissionQuery,
+          ),
+        )
+        .asData
+        ?.value;
+    final sucursales = ref
+            .read(facturacionGestionSucursalesProvider)
+            .asData
+            ?.value ??
+        const <FacturacionSucursal>[];
+    final status = _pickText(row, const ['ESTATUS', 'estatus']).toUpperCase();
+    final suc = _pickText(row, const ['SUC', 'suc']).toUpperCase();
+    return permission?.canRead == true &&
+        permission?.canUpdate == true &&
+        (status.contains('FACTURADO') ||
+            status.contains('CANCELACION PENDIENTE')) &&
+        suc.isNotEmpty &&
+        sucursales.any((item) => item.suc.toUpperCase() == suc);
   }
 
   String _normalizeBase64Payload(String raw) {
@@ -2278,8 +2266,12 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
     );
   }
 
-  Future<void> _onRefrescarEstado(WidgetRef ref, String idFol) async {
-    if (!mounted) return;
+  Future<void> _onRefrescarEstado(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
     final api = ref.read(facturacionApiProvider);
     final result = await api.refrescarEstado(idFol);
     if (!mounted) return;
@@ -2294,8 +2286,12 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
     ref.invalidate(facturasPendientesProvider);
   }
 
-  Future<void> _onReenviarEmail(WidgetRef ref, String idFol) async {
-    if (!mounted) return;
+  Future<void> _onReenviarEmail(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
     final api = ref.read(facturacionApiProvider);
     final result = await api.reenviarEmail(idFol);
     if (!mounted) return;
@@ -2306,8 +2302,12 @@ class _FacturacionViewPageState extends ConsumerState<FacturacionViewPage> {
     );
   }
 
-  Future<void> _onCancelar(WidgetRef ref, String idFol) async {
-    if (!mounted) return;
+  Future<void> _onCancelar(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
     final api = ref.read(facturacionApiProvider);
     final result = await api.cancelar(
       idFol,

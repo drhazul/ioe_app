@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatreg_models.dart';
@@ -16,7 +18,18 @@ import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatuso_models.d
 import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatuso_providers.dart';
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'facturacion_api.dart';
+import 'facturacion_facturado_actions.dart';
 import 'facturacion_providers.dart';
+
+const _facturacionPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA',
+  backendCode: 'facturacion',
+);
+const _facturacionViewPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_VIEW',
+  backendCode: 'facturacion',
+);
 
 enum _FacturacionColumn {
   selector,
@@ -55,6 +68,8 @@ class FacturacionPage extends ConsumerStatefulWidget {
 }
 
 class _FacturacionPageState extends ConsumerState<FacturacionPage> {
+  Set<String>? _previousAllowedBranches;
+
   // Configuración visual para ajuste en runtime.
   static const List<String> _estatusFilterOptions = <String>[
     'PENDIENTE',
@@ -205,6 +220,39 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
   void dispose() {
     _mainTableHorizontalController.dispose();
     super.dispose();
+  }
+
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context, {
+    required bool canOpenFacturados,
+  }) {
+    return AppBar(
+      title: const Text('Facturación Facturify'),
+      actions: [
+        if (canOpenFacturados)
+          TextButton.icon(
+            onPressed: () => context.push('/facturacion-view'),
+            icon: const Icon(Icons.receipt_long, size: 18),
+            label: const Text('REGISTROS FACTURADOS'),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              textStyle: Theme.of(context).textTheme.labelLarge,
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: TextButton.icon(
+            onPressed: _openUiSettingsDialog,
+            icon: const Icon(Icons.tune, size: 18),
+            label: const Text('Configurar'),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              textStyle: Theme.of(context).textTheme.labelLarge,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _loadUiPrefs() async {
@@ -402,50 +450,91 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
   Widget build(BuildContext context) {
     final providerRef = ref;
     final facturacionTheme = _buildFacturacionTheme(context);
-    final appBar = AppBar(
-      title: const Text('Facturación Facturify'),
-      actions: [
-        TextButton.icon(
-          onPressed: () => context.push('/facturacion-view'),
-          icon: const Icon(Icons.receipt_long, size: 18),
-          label: const Text('REGISTROS FACTURADOS'),
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            textStyle: Theme.of(context).textTheme.labelLarge,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(right: 10),
-          child: TextButton.icon(
-            onPressed: _openUiSettingsDialog,
-            icon: const Icon(Icons.tune, size: 18),
-            label: const Text('Configurar'),
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              textStyle: Theme.of(context).textTheme.labelLarge,
-            ),
-          ),
-        ),
-      ],
-    );
     final auth = providerRef.watch(authControllerProvider);
 
     if (auth.isLoading) {
       return Scaffold(
-        appBar: appBar,
+        appBar: _buildAppBar(context, canOpenFacturados: false),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (!auth.isAuthenticated) {
       return Scaffold(
-        appBar: appBar,
+        appBar: _buildAppBar(context, canOpenFacturados: false),
         body: const Center(
           child: Text(
             'Sesión no activa. Inicia sesión para consultar facturación.',
           ),
         ),
       );
+    }
+
+    final permissionAsync = providerRef.watch(
+      effectiveFrontCrudPermissionProvider(_facturacionPermissionQuery),
+    );
+    final viewPermissionAsync = providerRef.watch(
+      effectiveFrontCrudPermissionProvider(_facturacionViewPermissionQuery),
+    );
+    final appBar = _buildAppBar(
+      context,
+      canOpenFacturados: viewPermissionAsync.asData?.value.canRead == true,
+    );
+
+    if (permissionAsync.isLoading) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (permissionAsync.hasError) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(
+          child: Text('No se pudo consultar el permiso efectivo de FACTURA.'),
+        ),
+      );
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return Scaffold(
+        appBar: appBar,
+        body: const Center(
+          child: Text('No tienes permiso de lectura para FACTURA.'),
+        ),
+      );
+    }
+
+    final scopeAsync = providerRef.watch(facturacionSucursalesProvider);
+    if (scopeAsync.isLoading) {
+      return Scaffold(appBar: appBar, body: const Center(child: CircularProgressIndicator()));
+    }
+    if (scopeAsync.hasError) {
+      return Scaffold(appBar: appBar, body: const Center(child: Text('No se pudieron consultar las sucursales autorizadas.')));
+    }
+    final allowed = scopeAsync.asData!.value.map((s) => s.suc.trim().toUpperCase()).toSet();
+    final lostBranches = _previousAllowedBranches?.difference(allowed).isNotEmpty ?? false;
+    _previousAllowedBranches = allowed;
+    final applied = providerRef.watch(facturacionFilterSucProvider);
+    final draft = providerRef.watch(facturacionDraftFilterSucProvider);
+    final invalidApplied = applied.trim().isNotEmpty && !allowed.contains(applied.trim().toUpperCase());
+    final invalidDraft = draft.trim().isNotEmpty && !allowed.contains(draft.trim().toUpperCase());
+    if (invalidApplied || invalidDraft || lostBranches) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (invalidApplied && providerRef.read(facturacionFilterSucProvider) == applied) {
+          providerRef.read(facturacionFilterSucProvider.notifier).state = '';
+        }
+        if (invalidDraft && providerRef.read(facturacionDraftFilterSucProvider) == draft) {
+          providerRef.read(facturacionDraftFilterSucProvider.notifier).state = '';
+        }
+        providerRef.read(selectedFacturaIdFolProvider.notifier).state = null;
+        providerRef.read(selectedFacturasUnificacionProvider.notifier).state = <String>{};
+        providerRef.read(facturacionIdFolSelectionFilterProvider.notifier).state = <String>{};
+        providerRef.read(facturacionIdFolSelectorProvider.notifier).clear();
+        providerRef.read(facturacionPageProvider.notifier).state = 1;
+      });
+      return Scaffold(appBar: appBar, body: const Center(child: CircularProgressIndicator()));
     }
 
     final pendientesAsync = providerRef.watch(facturasPendientesProvider);
@@ -458,6 +547,9 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
       child: Scaffold(
         appBar: appBar,
         body: pendientesAsync.when(
+          skipLoadingOnRefresh: false,
+          skipLoadingOnReload: false,
+          skipError: false,
           data: (pageData) {
             final filterIds = ref
                 .watch(facturacionIdFolSelectionFilterProvider)
@@ -908,6 +1000,48 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     );
   }
 
+  EffectiveFrontCrudPermission? _facturacionPermission(WidgetRef ref) =>
+      ref
+          .read(effectiveFrontCrudPermissionProvider(_facturacionPermissionQuery))
+          .asData
+          ?.value;
+
+  bool _canUnify(WidgetRef ref) {
+    final permission = _facturacionPermission(ref);
+    return permission?.canRead == true &&
+        permission?.canCreate == true &&
+        permission?.canUpdate == true;
+  }
+
+  bool _isFacturadoRow(Map<String, dynamic> row) {
+    final status = _pickText(row, const ['ESTATUS', 'estatus']).toUpperCase();
+    return status.contains('FACTURADO') ||
+        status.contains('CANCELACION PENDIENTE');
+  }
+
+  bool _isSucursalPermitida(
+    Map<String, dynamic> row,
+    List<FacturacionSucursal> sucursales,
+  ) {
+    final rowSuc = _pickText(row, const ['SUC', 'suc']).toUpperCase();
+    return rowSuc.isNotEmpty &&
+        sucursales.any((sucursal) => sucursal.suc.toUpperCase() == rowSuc);
+  }
+
+  bool _canManageFacturadoActions(WidgetRef ref, Map<String, dynamic>? row) {
+    if (row == null) return false;
+    final permission = _facturacionPermission(ref);
+    final sucursales = ref
+            .read(facturacionSucursalesProvider)
+            .asData
+            ?.value ??
+        const <FacturacionSucursal>[];
+    return permission?.canRead == true &&
+        permission?.canUpdate == true &&
+        _isFacturadoRow(row) &&
+        _isSucursalPermitida(row, sucursales);
+  }
+
   Widget _buildTopSection(
     BuildContext context,
     WidgetRef ref,
@@ -919,12 +1053,18 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 1150;
         final filters = _buildFiltersPanel(context, ref);
+        final permission = _facturacionPermission(ref);
         final actions = _buildTopActions(
           context,
           ref,
           selectedIdFol,
           selectedRow,
           selectedIdFolsForUnificacion,
+          canUnify: _canUnify(ref),
+          canUpdate: permission?.canRead == true &&
+              permission?.canUpdate == true,
+          canManageFacturadoActions:
+              _canManageFacturadoActions(ref, selectedRow),
         );
 
         if (compact) {
@@ -1720,19 +1860,19 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     final draftEstatus = ref.watch(facturacionDraftFilterEstatusProvider);
     final draftTipoFact = ref.watch(facturacionDraftFilterTipoFactProvider);
     final sucursales = ref
-        .watch(sucursalesListProvider)
+        .watch(facturacionSucursalesProvider)
         .maybeWhen(
           data: (items) {
             final ordered = [...items];
             ordered.sort((a, b) => a.suc.compareTo(b.suc));
             return ordered;
           },
-          orElse: () => const <SucursalModel>[],
+          orElse: () => const <FacturacionSucursal>[],
         );
     final sucItems = <DropdownMenuItem<String>>[
       const DropdownMenuItem(value: '', child: Text('TODAS')),
       ...sucursales.map((sucursal) {
-        final desc = (sucursal.desc ?? '').trim();
+        final desc = sucursal.desc.trim();
         final label = desc.isEmpty ? sucursal.suc : '${sucursal.suc} - $desc';
         return DropdownMenuItem<String>(
           value: sucursal.suc,
@@ -1944,7 +2084,11 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     WidgetRef ref,
     String? selectedIdFol,
     Map<String, dynamic>? selectedRow,
-    Set<String> selectedIdFolsForUnificacion,
+    Set<String> selectedIdFolsForUnificacion, {
+    required bool canUnify,
+    required bool canUpdate,
+    required bool canManageFacturadoActions,
+  }
   ) {
     final selectedStatus = selectedRow == null
         ? '-'
@@ -1956,7 +2100,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
         ? '-'
         : _pickText(selectedRow, const ['CFDI_ERROR_MSG', 'cfdi_error_msg']);
     final selectedIds = selectedIdFolsForUnificacion.toList()..sort();
-    final canUnificar = selectedIds.length >= 2;
+    final canUnificar = canUnify && selectedIds.length >= 2;
     final canReversar =
         selectedRow != null && _isRowReversibleForUnificacion(selectedRow);
     final grupoReversar = selectedRow == null
@@ -1991,31 +2135,34 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                 overflow: TextOverflow.ellipsis,
               ),
             const SizedBox(height: 4),
-            Text(
-              'Seleccionados para unificación: ${selectedIds.length}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (canUnify)
+              Text(
+                'Seleccionados para unificación: ${selectedIds.length}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton.tonal(
-                  onPressed: canUnificar
-                      ? () => _onUnificarSeleccion(ref, selectedIds)
-                      : null,
-                  child: const Text('UNIFICAR'),
-                ),
-                OutlinedButton(
-                  onPressed: canReversar
-                      ? () => _onReversarUnificacion(
-                          ref,
-                          selectedIdFol ?? '',
-                          grupoReversar,
-                        )
-                      : null,
-                  child: const Text('REVERSAR UNIFICACIÓN'),
-                ),
+                if (canUnify)
+                  FilledButton.tonal(
+                    onPressed: canUnificar
+                        ? () => _onUnificarSeleccion(ref, selectedIds)
+                        : null,
+                    child: const Text('UNIFICAR'),
+                  ),
+                if (canUpdate)
+                  OutlinedButton(
+                    onPressed: canReversar
+                        ? () => _onReversarUnificacion(
+                            ref,
+                            selectedIdFol ?? '',
+                            grupoReversar,
+                          )
+                        : null,
+                    child: const Text('REVERSAR UNIFICACIÓN'),
+                  ),
                 OutlinedButton(
                   onPressed: selectedIdFol == null
                       ? null
@@ -2027,6 +2174,25 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                       _openIdFolSelectorDialog(context: context, ref: ref),
                   icon: const Icon(Icons.upload_file, size: 18),
                   label: const Text('Cargar IDFOL'),
+                ),
+                FacturacionFacturadoActions(
+                  canManage: canManageFacturadoActions,
+                  selectedIdFol: selectedIdFol,
+                  onRefresh: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onRefreshFacturado(ref, selectedIdFol, selectedRow);
+                    }
+                  },
+                  onResend: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onResendFacturado(ref, selectedIdFol, selectedRow);
+                    }
+                  },
+                  onCancel: () {
+                    if (selectedIdFol != null && selectedRow != null) {
+                      _onCancelFacturado(ref, selectedIdFol, selectedRow);
+                    }
+                  },
                 ),
               ],
             ),
@@ -2040,7 +2206,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     required BuildContext context,
     required WidgetRef ref,
   }) async {
-    if (!mounted) return;
+    if (!mounted || _facturacionPermission(ref)?.canRead != true) return;
     final manualController = TextEditingController();
     var validating = false;
     var lastValidationMsg = '';
@@ -2428,7 +2594,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     final idFol = _pickText(row, const ['IDFOL', 'idfol']);
     final normalizedIdFol = idFol.toUpperCase();
     final canSelect = idFol != '-';
-    final canSelectForUnificacion = _isRowEligibleForUnificacion(row);
+    final canSelectForUnificacion =
+        _canUnify(ref) && _isRowEligibleForUnificacion(row);
     final isSelectedForUnificacion =
         canSelect && selectedIdFolsForUnificacion.contains(normalizedIdFol);
 
@@ -2549,6 +2716,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
   }
 
   void _toggleUnificacionSelection(WidgetRef ref, String idFol, bool selected) {
+    if (!_canUnify(ref)) return;
     final normalized = idFol.trim().toUpperCase();
     if (normalized.isEmpty || normalized == '-') return;
     final current = ref.read(selectedFacturasUnificacionProvider);
@@ -2631,6 +2799,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     WidgetRef ref,
     List<String> selectedIdFols,
   ) async {
+    if (!_canUnify(ref)) return;
     final ids = selectedIdFols
         .map((id) => id.trim().toUpperCase())
         .where((id) => id.isNotEmpty && id != '-')
@@ -2805,6 +2974,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     String selectedIdFol,
     String grupoIdRaw,
   ) async {
+    final permission = _facturacionPermission(ref);
+    if (permission?.canRead != true || permission?.canUpdate != true) return;
     final grupoId = grupoIdRaw.trim().toUpperCase();
     if (grupoId.isEmpty || !grupoId.startsWith('U')) {
       if (!mounted) return;
@@ -2924,7 +3095,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
   }
 
   Future<void> _onValidar(WidgetRef ref, String idFol) async {
-    if (!mounted) return;
+    if (!mounted || _facturacionPermission(ref)?.canRead != true) return;
     try {
       final api = ref.read(facturacionApiProvider);
       final result = await api.validar(idFol);
@@ -2938,11 +3109,93 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     }
   }
 
+  Future<void> _onRefreshFacturado(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
+    try {
+      final result = await ref.read(facturacionApiProvider).refrescarEstado(idFol);
+      if (!mounted) return;
+      final local = result['local'];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Estado actualizado: ${local?['ESTATUS'] ?? '-'} / ${local?['CFDI_STATUS'] ?? '-'}',
+          ),
+        ),
+      );
+      ref.invalidate(facturasPendientesProvider);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo refrescar el estado: $error')),
+      );
+    }
+  }
+
+  Future<void> _onResendFacturado(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
+    try {
+      final result = await ref.read(facturacionApiProvider).reenviarEmail(idFol);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Reenvío email: ${result['ok'] == true ? 'OK' : 'ERROR'}'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo reenviar XML/PDF: $error')),
+      );
+    }
+  }
+
+  Future<void> _onCancelFacturado(
+    WidgetRef ref,
+    String idFol,
+    Map<String, dynamic> row,
+  ) async {
+    if (!mounted || !_canManageFacturadoActions(ref, row)) return;
+    try {
+      final result = await ref.read(facturacionApiProvider).cancelar(
+        idFol,
+        motivo: 'Cancelación manual desde IOE',
+      );
+      if (!mounted) return;
+      final ok = _asBool(result['ok']);
+      final message = _asCleanText(result['message']);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            message.isNotEmpty
+                ? message
+                : (ok ? 'Cancelación solicitada.' : 'No se pudo cancelar CFDI.'),
+          ),
+          backgroundColor: ok ? null : const Color(0xFFB71C1C),
+        ),
+      );
+      if (ok) ref.invalidate(facturasPendientesProvider);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo cancelar CFDI: $error')),
+      );
+    }
+  }
+
   Future<void> _showDetalleValidacionDialog({
     required String idFol,
     required Map<String, dynamic> result,
   }) async {
-    if (!mounted) return;
+    final permission = _facturacionPermission(ref);
+    if (!mounted || permission?.canRead != true) return;
     final api = ref.read(facturacionApiProvider);
     final validaciones = result['validaciones'] is Map
         ? Map<String, dynamic>.from(result['validaciones'] as Map)
@@ -2995,6 +3248,15 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     final clienteMap = _safeMap(result['cliente']);
     final headerMap = _safeMap(result['header']);
     final sucursalMap = _safeMap(result['sucursal']);
+    final grupoMasi = _firstNonEmptyText([
+      headerMap['GRUPMASI'],
+      headerMap['grupmasi'],
+    ]).toUpperCase();
+    final esUnificacion = grupoMasi.startsWith('U') ||
+        idFol.trim().toUpperCase().startsWith('U');
+    final canEmit = permission?.canCreate == true &&
+        (!esUnificacion || permission?.canUpdate == true);
+    final canUpdateCliente = permission?.canUpdate == true;
     final clienteId = _resolveClienteId(clienteMap);
     final rfcReceptor = _firstNonEmptyText([
       clienteMap['RFCRECEPTOR'],
@@ -3034,7 +3296,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
       headerMap['RFCEMISOR'],
       sucursalMap['RFC'],
     ], fallback: '-');
-    final canFacturar =
+    final canFacturar = canEmit &&
         importeCuadra &&
         clienteFiscalCompleto &&
         camposFiscalesFaltantes.isEmpty &&
@@ -3172,31 +3434,32 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                                       ).textTheme.bodySmall,
                                     ),
                                   const Spacer(),
-                                  OutlinedButton(
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showEditarClienteFiscalDialog(
-                                            context: dialogContext,
-                                            idFol: idFol,
-                                            cliente: clienteMap,
-                                            header: headerMap,
-                                            sucursal: sucursalMap,
-                                          );
-                                      if (!updated || !dialogContext.mounted) {
-                                        return;
-                                      }
-                                      Navigator.of(dialogContext).pop();
-                                      final refreshed = await api.validar(
-                                        idFol,
-                                      );
-                                      if (!mounted) return;
-                                      await _showDetalleValidacionDialog(
-                                        idFol: idFol,
-                                        result: refreshed,
-                                      );
-                                    },
-                                    child: const Text('EDITAR'),
-                                  ),
+                                  if (canUpdateCliente)
+                                    OutlinedButton(
+                                      onPressed: () async {
+                                        final updated =
+                                            await _showEditarClienteFiscalDialog(
+                                              context: dialogContext,
+                                              idFol: idFol,
+                                              cliente: clienteMap,
+                                              header: headerMap,
+                                              sucursal: sucursalMap,
+                                            );
+                                        if (!updated || !dialogContext.mounted) {
+                                          return;
+                                        }
+                                        Navigator.of(dialogContext).pop();
+                                        final refreshed = await api.validar(
+                                          idFol,
+                                        );
+                                        if (!mounted) return;
+                                        await _showDetalleValidacionDialog(
+                                          idFol: idFol,
+                                          result: refreshed,
+                                        );
+                                      },
+                                      child: const Text('EDITAR'),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -3376,7 +3639,8 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                                   : () => Navigator.of(dialogContext).pop(),
                               child: const Text('CERRAR'),
                             ),
-                            FilledButton(
+                            if (canEmit)
+                              FilledButton(
                               onPressed: (!canFacturar || facturando)
                                   ? null
                                   : () async {
@@ -3391,6 +3655,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                                             await _emitirFacturaAndOpenPdf(
                                               ref,
                                               idFol,
+                                              requierePermisoUpdate: esUnificacion,
                                             );
                                         if (!dialogContext.mounted) return;
                                         setDialogState(() {
@@ -3458,6 +3723,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     required Map<String, dynamic> header,
     required Map<String, dynamic> sucursal,
   }) async {
+    if (_facturacionPermission(ref)?.canUpdate != true) return false;
     final api = ref.read(facturacionApiProvider);
     final clienteId = _resolveClienteId(cliente);
     if (clienteId == null || clienteId.trim().isEmpty) {
@@ -3477,13 +3743,20 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
     List<DatCatUsoModel> usos = const [];
     List<SucursalModel> sucursales = const [];
     try {
-      regimenes = await ref.read(datCatRegListProvider.future);
+      regimenes = await ref.read(datCatRegListProvider('FACTURA').future);
     } catch (_) {}
     try {
-      usos = await ref.read(datCatUsoListProvider.future);
+      usos = await ref.read(datCatUsoListProvider('FACTURA').future);
     } catch (_) {}
     try {
-      sucursales = await ref.read(sucursalesListProvider.future);
+      final permitidas = await ref.read(facturacionSucursalesProvider.future);
+      final codigosPermitidos = permitidas
+          .map((sucursal) => sucursal.suc.toUpperCase())
+          .toSet();
+      final todas = await ref.read(sucursalesForFrontProvider('FACTURA').future);
+      sucursales = todas
+          .where((sucursal) => codigosPermitidos.contains(sucursal.suc.toUpperCase()))
+          .toList();
     } catch (_) {}
 
     final razonCtrl = TextEditingController(
@@ -3668,6 +3941,7 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
                       : ncelCtrl.text.trim(),
                 };
                 try {
+                  if (_facturacionPermission(ref)?.canUpdate != true) return;
                   await api.actualizarClienteFiscal(idFol, payload);
                   if (!dialogContext.mounted) return;
                   Navigator.of(dialogContext).pop(true);
@@ -3991,8 +4265,20 @@ class _FacturacionPageState extends ConsumerState<FacturacionPage> {
 
   Future<_EmitirOutcome> _emitirFacturaAndOpenPdf(
     WidgetRef ref,
-    String idFol,
+    String idFol, {
+    required bool requierePermisoUpdate,
+  }
   ) async {
+    final permission = _facturacionPermission(ref);
+    if (permission?.canRead != true ||
+        permission?.canCreate != true ||
+        (requierePermisoUpdate && permission?.canUpdate != true)) {
+      return const _EmitirOutcome(
+        ok: false,
+        message: 'No tienes permisos suficientes para emitir esta factura.',
+        pdfOpened: false,
+      );
+    }
     final api = ref.read(facturacionApiProvider);
     final result = await api.emitir(idFol);
     ref.invalidate(facturasPendientesProvider);

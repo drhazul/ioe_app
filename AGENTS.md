@@ -1,5 +1,11 @@
 # Instrucciones de agente para ioe_app
 
+## Editor de jerarquías JRQ
+- Pantalla en `lib/features/modulos/catalogo/jerarquias`, ruta `/catalogo/jerarquias`, con entrada desde DAT_ART.
+- Comprobar R del par `DAT_JAA_CAT`/`jrq` antes de cargar maestros; backend valida también cada operación.
+- Mantener seis paneles, búsqueda, filtro de padre, paginación, libro de seis hojas, plantilla, preview y aplicación por hoja. No agregar edición individual ni borrado sin decisión explícita.
+- Aplicar altas con C y cambios con U; si una hoja mezcla ambas acciones, exigir ambas. JRQ es global y no usa `USR_MOD_SUC`.
+
 > C01 retirado de master productivo el 2026-11-05; desarrollo preservado en feature/lealtad-c01-preservado-20261105. Fechas comerciales se presentan sin convertir zona del dispositivo.
 
 - C01 cotizaciones (2026-10-23): **Consultar lealtad** y **Volver a consultar** repiten solo GET del folio existente; un fallo conserva participación sin confirmar y muestra código seguro. FCN ISO UTC debe pasar por `formatCotizacionDate` para mostrar día local, sin alterar dato persistido. Contrato en `ioe-api/docs/modules/punto_venta/LEALTAD_C01_DIAGNOSTICO_20261023.md`.
@@ -152,7 +158,7 @@ Pantallas del camino de Quadrum. **Separadas de las de Facturify**, que no se mo
 - Timbrar, cancelar, emitir una nota o un complemento piden confirmación: gastan timbre y no se deshacen.
 
 ### Descargas
-Reusan `reloj_checador/consultas/download_helper.dart`, que resuelve web y deja un stub en lo demás. Las respuestas vienen en bytes, así que el cuerpo de un error también: `cfdi_quadrum_api.dart` lo decodifica para poder mostrar el mensaje de la API en vez del texto crudo de Dio.
+Reusan `package:ioe_app/core/download_helper.dart`, que resuelve web y deja un stub en lo demás. Las respuestas vienen en bytes, así que el cuerpo de un error también: `cfdi_quadrum_api.dart` lo decodifica para poder mostrar el mensaje de la API en vez del texto crudo de Dio.
 
 ### Orden del listado
 Los pendientes se ordenan por el último movimiento (`FCNF` si existe, si no `FCN`), igual que la consulta del servidor. Si se cambia uno hay que cambiar el otro: la pantalla reordena del lado del cliente y pisa el orden que llega.
@@ -162,12 +168,10 @@ Los pendientes se ordenan por el último movimiento (`FCNF` si existe, si no `FC
 
 
 ## Documentación por módulos
-- Faltantes y Sobrantes: `docs/modules/faltantes_sobrantes/AGENTS.md` (README: `docs/modules/faltantes_sobrantes/README.md`)
 - Base de módulos: `docs/modules/base_modulos/AGENTS.md` (README: `docs/modules/base_modulos/README.md`)
 - Core y seguridad: `docs/modules/core_seguridad/AGENTS.md` (README: `docs/modules/core_seguridad/README.md`)
 - Punto de venta: `docs/modules/punto_venta/AGENTS.md` (README: `docs/modules/punto_venta/README.md`)
 - Ordenes de trabajo: `docs/modules/ordenes_trabajo/AGENTS.md` (README: `docs/modules/ordenes_trabajo/README.md`)
-- Reloj checador: `docs/modules/reloj_checador/AGENTS.md` (README: `docs/modules/reloj_checador/README.md`)
 - Inventarios: `docs/modules/inventarios/AGENTS.md` (README: `docs/modules/inventarios/README.md`)
 
 ## Reglas estrictas
@@ -245,3 +249,37 @@ Prevención desplegada junto con DDL/TZ en IOELOCAL; acta canónica ioe-api/docs
 ## Tiempo de espera de sesión — preproducción (2026-12-08)
 
 Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.
+
+
+## Ventas: acceso y validación local (2026-12-11)
+
+Ventas: providers, búsquedas y exportaciones exigen R efectiva del par `MOD_VENTAS`/`MOD_VENTAS` antes de llamar la API. Guardar porcentajes exige R+U y conserva además la autorización de negocio `puedeModificarPorcentajes` devuelta por API. La selección de sucursales continúa usando el listado autorizado de API; porcentajes guardados se sincronizan al recibir proyección. Pruebas locales; UAT física fuera del porcentaje y de la lista de pendientes por instrucción del titular.
+
+
+## Material de Flutter (2026-12-11)
+
+Home, router y ventas usan `package:flutter/material.dart`, compatible con las localizaciones y temas de `MaterialApp`; no mezclar con widgets de `material_ui`. Validación local con prueba de widget y hot reload; UAT de ventas pendiente.
+
+## Permisos CRUD por Grupo Front (2026-12-12)
+
+- La configuración vive en Grupos (Front), por par único módulo Front asignado + módulo Backend; par nuevo queda inactivo y con R/C/U/D falsos.
+- El guardado envía `expectedPermisos`. Mantener catálogo Backend y separar CRUD de `USR_MOD_SUC`/alcance de sucursales.
+- La opción/ruta/página Flutter `Permisos por Rol (Backend)` y sus llamadas mutables se retiraron. No volver a agregar sin solicitud. Tres GET API antiguos de permisos por rol/Backend siguen deprecados y solo lectura; Flutter no los consume.
+- El editor consulta matriz y snapshot con GET `/access/grupos-front/:id/permisos-crud`; todas las escrituras Flutter usan PUT `/access/grupos-front/:id/permisos-crud-front`, que calcula la unión Front→Backend en API. No agregar caller Flutter para PUT legacy sin sufijo. Los GET de compatibilidad se conservan hasta completar inventario de consumidores HTTP externos. La adopción por módulo se registra en el plan CRUD; validación local no prueba UAT ni despliegue.
+
+## Seguridad Auth/Usuarios — corte local (2026-12-13)
+
+- `POST /auth/change-password` mantiene el contrato Flutter actual. API redacta `currentPassword/newPassword` en auditoría global antes de serializar metadata; prueba unitaria pasó, persistencia DB pendiente.
+- Cambios de usuario siguen sincronizando cuentas CAJAS con `PV_OPV`; no dependen del envío `SYNC_BIOMETRIA` retirado en API. No agregar lógica de permisos CRUD/sucursal al formulario de Usuarios.
+
+## CRUD Front por sucursal — Conteos/Inventarios (2026-12-18)
+- Leer permisos por cada pareja Front/Backend usada; no reutilizar `conteos` para ocultar/mostrar acciones de `datcontctrl` o `datdetsvr`.
+- Botones: lectura/exportación dependen de R; carga de filas C; edición/sincronización U; eliminación D. La sincronización desde Capturas exige también R del par `DAT_CONT_CAPTURA`/`capturas`.
+- Poblar selector solo con UMS `DAT_JAA_ALM`, excepto acceso total explícito devuelto por API. `SUC=000` no es selección global.
+- API sigue siendo autoridad final. No inferir permisos desde rol o esconder solo en UI. `datestord` no tiene contrato Front local; sus cinco rutas directas requieren ADMIN y acceso total explícito en API. Si aparece caller de módulo, exigir contrato Front comprobado antes de añadir grants.
+
+## Catálogo de almacenes MB51/MB52
+
+`Mb51Api.getAlmacenes` y `Mb52Api.getAlmacenes` llaman `GET /dat-almacen/consulta/DAT_JAA_MB51` y `GET /dat-almacen/consulta/DAT_JAA_MB52`, respectivamente. La API valida R y scope de sucursal del Front correspondiente. El catálogo conserva respuesta lista y campos `ALMACEN`, `DESCRIPCION`, `ACTIVO`, `FCNR`; `ACTIVO` puede ser nulo o falso.
+
+Antes de llamar API, los providers MB51 requieren R efectiva en los pares `DAT_JAA_MB51`/`datmb51`, `DAT_JAA_MB51`/`datart` y `DAT_JAA_MB51`/`dat-cmov`; MB52 requiere `DAT_JAA_MB52`/`datmb52` y `DAT_JAA_MB52`/`datart`. Mantener la validación de sucursal en API. El catálogo compartido se consume por la ruta contextual MB51. Las rutas genéricas `/dat-cmov` y `/dat-almacen` requieren `ACCESO_TOTAL` explícito; no son rutas abiertas por tener JWT.

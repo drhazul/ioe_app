@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 
 import 'retiros_models.dart';
 import 'retiros_providers.dart';
+import 'retiro_access_status.dart';
 
 class RetirosPanelPage extends ConsumerStatefulWidget {
   const RetirosPanelPage({super.key});
@@ -23,6 +24,11 @@ class _RetirosPanelPageState extends ConsumerState<RetirosPanelPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(retirosCrudProvider);
+    final crud = permissions.asData?.value;
+    if (crud == null || !crud.canRead) {
+      return retiroAccessStatus(ref, permissions);
+    }
     final todayAsync = ref.watch(retirosTodayProvider);
 
     return Scaffold(
@@ -47,7 +53,7 @@ class _RetirosPanelPageState extends ConsumerState<RetirosPanelPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _creating ? null : _createRetiro,
+        onPressed: _creating || !crud.canCreate ? null : _createRetiro,
         icon: _creating
             ? const SizedBox(
                 width: 14,
@@ -83,7 +89,7 @@ class _RetirosPanelPageState extends ConsumerState<RetirosPanelPage> {
                       onPrint: () => _printTicket(item.idret),
                       printing: _printingIdret == item.idret,
                       canCancel:
-                          item.esta == 'ABIERTO' || item.esta == 'FINALIZADO',
+                          crud.canUpdate && (item.esta == 'ABIERTO' || item.esta == 'FINALIZADO'),
                       onCancel: () => _cancel(item.idret),
                     )),
             ],

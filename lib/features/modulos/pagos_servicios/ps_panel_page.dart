@@ -1,12 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:ioe_app/core/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/dio_provider.dart';
+
 import 'package:ioe_app/core/terminal_name.dart';
+import 'package:ioe_app/features/masterdata/access/access_permission_refresh.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/admin_opv_selector.dart';
 
@@ -25,11 +24,13 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
   final _sucCtrl = TextEditingController();
   final _opvCtrl = TextEditingController();
 
-  int? _roleId;
-  String? _username;
+  bool _accesoTotal = false;
+  List<String> _branches = const [];
+  bool _scopeError = false;
   String? _userSuc;
   String? _userOpv;
   bool _contextReady = false;
+  int _scopeRequest = 0;
   PsFolioItem? _selected;
 
   @override
@@ -48,11 +49,40 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
 
   @override
   Widget build(BuildContext context) {
+    listenForPermissionReload(
+      ref,
+      psCrudProvider,
+      _reloadAfterPermissionChange,
+    );
+    final permissions = ref.watch(psCrudProvider);
+    if (permissions.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final flags = permissions.valueOrNull;
+    if (flags == null || !flags.canRead) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Pago de Servicios')),
+        body: const Center(child: Text('Sin acceso a Pago de Servicios')),
+      );
+    }
+    if (_scopeError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Pago de Servicios')),
+        body: Center(
+          child: TextButton(
+            onPressed: _refreshAccessContext,
+            child: const Text(
+              'No se pudo consultar el acceso por sucursal. Reintentar',
+            ),
+          ),
+        ),
+      );
+    }
     if (!_contextReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    final isAdmin = _isAdmin;
+    final accesoTotal = _accesoTotal;
     final foliosAsync = ref.watch(psFoliosProvider);
 
     return Scaffold(
@@ -66,13 +96,13 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
         actions: [
           IconButton(
             tooltip: 'Refrescar',
-            onPressed: () => ref.invalidate(psFoliosProvider),
+            onPressed: _refreshPermissions,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _createFolio,
+        onPressed: flags.canCreate ? _createFolio : null,
         child: const Icon(Icons.add),
       ),
       body: Container(
@@ -86,14 +116,22 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
         child: foliosAsync.when(
           data: (items) => RefreshIndicator(
             onRefresh: () async {
-              ref.invalidate(psFoliosProvider);
-              await ref.read(psFoliosProvider.future);
+              ref.invalidate(psCrudProvider);
+              try {
+                await ref.read(psCrudProvider.future);
+              } catch (_) {
+                // The watched permission provider renders the denied state.
+                return;
+              }
+              await _refreshAccessContext();
             },
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 _PsTopFilters(
-                  isAdmin: isAdmin,
+                  accesoTotal: accesoTotal,
+                  canCreate: flags.canCreate,
+                  branches: _branches,
                   searchCtrl: _searchCtrl,
                   sucCtrl: _sucCtrl,
                   opvCtrl: _opvCtrl,
@@ -104,7 +142,7 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
                   onClear: _clearFilters,
                   onSucChanged: (value) => setState(() {
                     _sucCtrl.text = value?.trim() ?? '';
-                    if (isAdmin) _opvCtrl.clear();
+                    if (accesoTotal && flags.canCreate) _opvCtrl.clear();
                   }),
                 ),
                 const SizedBox(height: 12),
@@ -123,7 +161,7 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
                     }
                     context.go('/ps/$idfol');
                   },
-                  onAnular: (item) => _confirmAnular(item),
+                  onAnular: flags.canUpdate ? _confirmAnular : null,
                 ),
               ],
             ),
@@ -136,10 +174,7 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
   }
 
   void _applyFilters() {
-    final isAdmin = _isAdmin;
-    final suc = isAdmin
-        ? _sucCtrl.text.trim()
-        : (_userSuc ?? _sucCtrl.text).trim();
+    final suc = _sucCtrl.text.trim();
     final opv = (_userOpv ?? _opvCtrl.text).trim();
 
     setState(() => _selected = null);
@@ -151,21 +186,19 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
   }
 
   void _clearFilters() {
-    final isAdmin = _isAdmin;
+    final accesoTotal = _accesoTotal;
     setState(() {
       _searchCtrl.clear();
-      if (isAdmin) {
-        _sucCtrl.clear();
-        _opvCtrl.clear();
-      } else {
-        _sucCtrl.text = (_userSuc ?? '').trim();
-        _opvCtrl.text = (_userOpv ?? '').trim();
-      }
+      _sucCtrl.text = accesoTotal ? '' : (_userSuc ?? '').trim();
+      _opvCtrl.text =
+          accesoTotal && ref.read(psCrudProvider).valueOrNull?.canCreate == true
+          ? ''
+          : (_userOpv ?? '').trim();
       _selected = null;
     });
     ref.read(psPanelQueryProvider.notifier).state = PsPanelQuery(
       suc: _sucCtrl.text.trim(),
-      opv: _selectedOpv(),
+      opv: (_userOpv ?? '').trim(),
       search: '',
     );
   }
@@ -193,8 +226,7 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
     if (confirmed != true) return;
     if (!mounted) return;
 
-    final isAdmin = _isAdmin;
-    final suc = isAdmin ? _sucCtrl.text.trim() : (_userSuc ?? '').trim();
+    final suc = _sucCtrl.text.trim();
     final opv = _selectedOpv();
     final ter = getTerminalName().trim();
 
@@ -282,73 +314,85 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
   }
 
   Future<void> _loadUserContext() async {
-    final storage = ref.read(storageProvider);
-    final token = await storage.getAccessToken();
-    if (token == null || token.isEmpty) {
-      if (!mounted) return;
-      setState(() => _contextReady = true);
-      return;
+    final request = ++_scopeRequest;
+    if (mounted && (_contextReady || _scopeError)) {
+      setState(() {
+        _scopeError = false;
+        _contextReady = false;
+        _branches = const [];
+        _selected = null;
+      });
     }
-
-    final payload = _decodeJwt(token);
-    if (!mounted) return;
-
-    final roleId = _asInt(payload['roleId']) ?? 0;
-    final username = (payload['username'] ?? payload['USERNAME'] ?? '')
-        .toString()
-        .trim();
-    final suc = (payload['suc'] ?? payload['SUC'] ?? '').toString().trim();
-    final opv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-        .toString()
-        .trim();
-    final isAdmin = roleId == 1 || username.toUpperCase() == 'ADMIN';
-
-    final query = PsPanelQuery(suc: suc, opv: isAdmin ? '' : opv, search: '');
-
-    ref.read(psPanelQueryProvider.notifier).state = query;
-    setState(() {
-      _roleId = roleId;
-      _username = username;
-      _userSuc = suc;
-      _userOpv = opv;
-      if (suc.isNotEmpty) _sucCtrl.text = suc;
-      if (isAdmin) {
-        _opvCtrl.clear();
-      } else if (opv.isNotEmpty) {
-        _opvCtrl.text = opv;
-      }
-      _contextReady = true;
-    });
-  }
-
-  Map<String, dynamic> _decodeJwt(String token) {
     try {
-      final parts = token.split('.');
-      if (parts.length != 3) return {};
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
+      final scope = await ref.read(psApiProvider).fetchBranchOptions();
+      if (!mounted || request != _scopeRequest) return;
+      final suc = (scope['suc'] as String).trim();
+      final opv = (scope['opv'] as String).trim();
+      final branches = List<String>.from(scope['sucursales'] as List);
+      final total = scope['accesoTotal'] == true;
+      if (!total && !branches.contains(suc)) {
+        throw StateError('Sucursal no autorizada');
+      }
+      final currentSuc = _sucCtrl.text.trim();
+      final selectedSuc = total || branches.contains(currentSuc)
+          ? currentSuc
+          : suc;
+      final selectedOpv = total ? _opvCtrl.text.trim() : opv;
+      final currentQuery = ref.read(psPanelQueryProvider);
+      final nextQuery = PsPanelQuery(
+        suc: selectedSuc,
+        opv: selectedOpv,
+        search: currentQuery.search,
       );
-      return Map<String, dynamic>.from(json.decode(payload) as Map);
+      setState(() {
+        _scopeError = false;
+        _accesoTotal = total;
+        _branches = branches;
+        _userSuc = suc;
+        _userOpv = opv;
+        _sucCtrl.text = selectedSuc;
+        _opvCtrl.text = selectedOpv;
+        _selected = null;
+        _contextReady = true;
+      });
+      ref.read(psPanelQueryProvider.notifier).state = nextQuery;
     } catch (_) {
-      return {};
+      if (mounted && request == _scopeRequest) {
+        setState(() {
+          _scopeError = true;
+          _contextReady = false;
+          _branches = const [];
+          _selected = null;
+        });
+      }
     }
   }
 
-  int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
+  Future<void> _refreshAccessContext() async {
+    await _loadUserContext();
+    if (!mounted || !_contextReady) return;
+
+    ref.invalidate(psFoliosProvider);
+    ref.invalidate(psOperadoresAltaProvider);
+    try {
+      await ref.read(psFoliosProvider.future);
+    } catch (_) {
+      // The watched folios provider renders its own error state.
+    }
   }
 
-  bool get _isAdmin {
-    if ((_roleId ?? 0) == 1) return true;
-    return (_username ?? '').trim().toUpperCase() == 'ADMIN';
+  void _refreshPermissions() {
+    ref.invalidate(psCrudProvider);
+  }
+
+  void _reloadAfterPermissionChange() {
+    _refreshAccessContext();
   }
 
   String _selectedOpv() {
     final explicit = _opvCtrl.text.trim();
     if (explicit.isNotEmpty) return explicit;
-    if (_isAdmin) return '';
+    if (_accesoTotal) return '';
     return (_userOpv ?? '').trim();
   }
 
@@ -359,7 +403,9 @@ class _PsPanelPageState extends ConsumerState<PsPanelPage> {
 
 class _PsTopFilters extends ConsumerWidget {
   const _PsTopFilters({
-    required this.isAdmin,
+    required this.accesoTotal,
+    required this.canCreate,
+    required this.branches,
     required this.searchCtrl,
     required this.sucCtrl,
     required this.opvCtrl,
@@ -370,7 +416,9 @@ class _PsTopFilters extends ConsumerWidget {
     required this.onOpvChanged,
   });
 
-  final bool isAdmin;
+  final bool accesoTotal;
+  final bool canCreate;
+  final List<String> branches;
   final TextEditingController searchCtrl;
   final TextEditingController sucCtrl;
   final TextEditingController opvCtrl;
@@ -382,7 +430,7 @@ class _PsTopFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucAsync = isAdmin ? ref.watch(sucursalesListProvider) : null;
+    final sucAsync = accesoTotal ? ref.watch(sucursalesListProvider) : null;
 
     return Card(
       elevation: 0,
@@ -392,7 +440,7 @@ class _PsTopFilters extends ConsumerWidget {
           spacing: 12,
           runSpacing: 10,
           children: [
-            if (isAdmin)
+            if (accesoTotal)
               SizedBox(
                 width: 220,
                 child: sucAsync!.when(
@@ -437,14 +485,30 @@ class _PsTopFilters extends ConsumerWidget {
                   ),
                 ),
               )
+            else if (branches.length > 1)
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(sucCtrl.text),
+                  initialValue: sucCtrl.text,
+                  items: [
+                    for (final suc in branches)
+                      DropdownMenuItem(value: suc, child: Text(suc)),
+                  ],
+                  onChanged: onSucChanged,
+                  decoration: const InputDecoration(labelText: 'Sucursal'),
+                ),
+              )
             else
               _SmallField(
                 label: 'Sucursal',
                 controller: sucCtrl,
                 enabled: false,
               ),
-            if (isAdmin)
+            if (accesoTotal && canCreate)
               AdminOpvSelector(
+                operadores: ref.watch(psOperadoresAltaProvider),
+                label: 'OPV para nuevo folio',
                 suc: sucCtrl.text,
                 selectedOpv: selectedOpv,
                 onOpvChanged: onOpvChanged,
@@ -491,7 +555,7 @@ class _PsPanelTable extends StatelessWidget {
   final List<PsFolioItem> rows;
   final PsFolioItem? selected;
   final ValueChanged<PsFolioItem> onSelect;
-  final ValueChanged<PsFolioItem> onAnular;
+  final ValueChanged<PsFolioItem>? onAnular;
 
   @override
   Widget build(BuildContext context) {
@@ -580,7 +644,8 @@ class _PsPanelTable extends StatelessWidget {
               itemBuilder: (_, index) {
                 final item = rows[index];
                 final selectedRow = selected?.idfol == item.idfol;
-                final canAnular = _isEstadoPendiente(item.esta);
+                final canAnular =
+                    onAnular != null && _isEstadoPendiente(item.esta);
                 return InkWell(
                   onTap: () => onSelect(item),
                   child: Container(
@@ -639,7 +704,7 @@ class _PsPanelTable extends StatelessWidget {
                             tooltip: canAnular
                                 ? 'Anular'
                                 : 'Disponible solo en PENDIENTE',
-                            onPressed: canAnular ? () => onAnular(item) : null,
+                            onPressed: canAnular ? () => onAnular!(item) : null,
                             icon: const Icon(Icons.delete_outline, size: 18),
                           ),
                         ),

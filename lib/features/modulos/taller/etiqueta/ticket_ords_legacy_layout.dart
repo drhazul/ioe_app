@@ -70,9 +70,9 @@ List<pw.Widget> buildTicketOrdsLegacySection({
       final ordTipo = (ord.tipo ?? '').trim();
       final clientNumber = (ord.clientNumber ?? '').trim();
       final clientName = (ord.clientName ?? '').trim();
-      final fcns = (ord.fcns ?? '').trim();
-      final deliveryDate = (ord.deliveryDate ?? '').trim();
-      final deliveryTime = (ord.deliveryTime ?? '').trim();
+      final fcns = _formatLabelDate(ord.fcns);
+      final deliveryDate = _formatLabelDate(ord.deliveryDate);
+      final deliveryTime = _formatDeliveryTime(ord.deliveryTime);
       final comment = (ord.comment ?? '').trim();
       final qrData = _sanitizeQrData(ord.ord);
       final qrSide = _resolveQrSidePt(widthMm);
@@ -162,6 +162,57 @@ List<pw.Widget> buildTicketOrdsLegacySection({
 }
 
 const List<String> _legacyJobDisplayOrder = <String>['OD', 'OI', 'ADD'];
+
+String _formatDeliveryTime(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '-';
+
+  final match = RegExp(
+    r'(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(AM|PM)?',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return text;
+
+  final hour = int.tryParse(match.group(1) ?? '');
+  final minute = int.tryParse(match.group(2) ?? '');
+  if (hour == null || minute == null || minute > 59) return text;
+
+  final period = match.group(3)?.toUpperCase();
+  if (period != null && (hour < 1 || hour > 12)) return text;
+  if (period == null && hour > 23) return text;
+  final hour24 = period == null
+      ? hour
+      : (hour % 12) + (period == 'PM' ? 12 : 0);
+  final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+  final amPm = hour24 >= 12 ? 'PM' : 'AM';
+  return '$hour12:${minute.toString().padLeft(2, '0')} $amPm';
+}
+
+String _formatLabelDate(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '';
+
+  final parsed = DateTime.tryParse(text);
+  if (parsed != null) {
+    final day = parsed.day.toString().padLeft(2, '0');
+    final month = parsed.month.toString().padLeft(2, '0');
+    return '$day/$month/${parsed.year.toString().padLeft(4, '0')}';
+  }
+
+  final dayFirst = RegExp(
+    r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$',
+  ).firstMatch(text);
+  if (dayFirst != null) {
+    final day = int.tryParse(dayFirst.group(1)!);
+    final month = int.tryParse(dayFirst.group(2)!);
+    final year = dayFirst.group(3)!;
+    if (day != null && day <= 31 && month != null && month <= 12) {
+      return '${day.toString().padLeft(2, '0')}/${month.toString().padLeft(2, '0')}/$year';
+    }
+  }
+
+  return text;
+}
 
 int _legacyJobSortWeight(String? value) {
   final normalized = (value ?? '').trim().toUpperCase();

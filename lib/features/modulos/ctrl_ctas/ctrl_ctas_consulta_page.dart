@@ -2,11 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 
 import 'ctrl_ctas_models.dart';
 import 'ctrl_ctas_providers.dart';
+
+const _ctrlCtasPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_CONS_CTAS',
+  backendCode: 'ctrl-ctas',
+);
 
 class CtrlCtasConsultaPage extends ConsumerStatefulWidget {
   const CtrlCtasConsultaPage({super.key});
@@ -172,9 +179,32 @@ class _CtrlCtasConsultaPageState extends ConsumerState<CtrlCtasConsultaPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(_ctrlCtasPermissionQuery),
+    );
+    if (permissionAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Control de Cuentas - Consulta')),
+        body: permissionAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'No se pudieron consultar permisos: ${apiErrorMessage(error)}',
+              ),
+            ),
+          ),
+          data: (_) => const Center(
+            child: Text('No tienes permiso de lectura para Control de Cuentas.'),
+          ),
+        ),
+      );
+    }
+
     final filtros = ref.watch(ctrlCtasFiltrosProvider);
     final configAsync = ref.watch(ctrlCtasConfigProvider);
-    final sucursalesAsync = ref.watch(sucursalesListProvider);
+    final sucursalesAsync = ref.watch(sucursalesForFrontProvider('DAT_CONS_CTAS'));
     final ctasAsync = ref.watch(catCtasProvider(CtrlCatalogParams(sucs: filtros.sucs)));
     final clientesAsync = ref.watch(clientesProvider(CtrlCatalogParams(sucs: filtros.sucs)));
 
@@ -250,7 +280,7 @@ class _CtrlCtasConsultaPageState extends ConsumerState<CtrlCtasConsultaPage> {
             tooltip: 'Refrescar catalogos',
             onPressed: () {
               ref.invalidate(ctrlCtasConfigProvider);
-              ref.invalidate(sucursalesListProvider);
+              ref.invalidate(sucursalesForFrontProvider('DAT_CONS_CTAS'));
               ref.invalidate(catCtasProvider(CtrlCatalogParams(sucs: filtros.sucs)));
               ref.invalidate(clientesProvider(CtrlCatalogParams(sucs: filtros.sucs)));
               ref.invalidate(opvProvider(CtrlCatalogParams(sucs: filtros.sucs)));

@@ -4,8 +4,15 @@ import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/api_error.dart';
 import 'package:ioe_app/core/app_theme.dart';
 import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 
 import 'colaboradores_taller_api.dart';
+
+const colaboradoresTallerPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAO_COLABORADOR',
+  backendCode: 'ordenes-trabajo',
+);
 
 class ColaboradoresTallerPage extends ConsumerStatefulWidget {
   const ColaboradoresTallerPage({super.key});
@@ -17,7 +24,7 @@ class ColaboradoresTallerPage extends ConsumerStatefulWidget {
 class _ColaboradoresTallerPageState
     extends ConsumerState<ColaboradoresTallerPage> {
   late final ColaboradoresTallerApi _api;
-  late Future<ColaboradoresTallerResultado> _future;
+  Future<ColaboradoresTallerResultado>? _future;
   String? _sucursalSeleccionada;
   String? _departamentoSeleccionado;
   String? _estatusSeleccionado;
@@ -28,17 +35,26 @@ class _ColaboradoresTallerPageState
   String _apellidosSeleccionado = '';
   String _nombrePendiente = '';
   String _apellidosPendiente = '';
-  List<String> _sucursalesDisponibles = const [];
-  Map<String, String> _nombresSucursales = const {};
 
   @override
   void initState() {
     super.initState();
     _api = ColaboradoresTallerApi(ref.read(dioProvider));
-    _future = _api.listar();
   }
 
+  EffectiveFrontCrudPermission get _permisosActuales =>
+      ref
+          .read(
+            effectiveFrontCrudPermissionProvider(
+              colaboradoresTallerPermissionQuery,
+            ),
+          )
+          .asData
+          ?.value ??
+      const EffectiveFrontCrudPermission();
+
   void _reload() {
+    if (!_permisosActuales.canRead) return;
     setState(() {
       _future = _api.listar();
     });
@@ -70,6 +86,8 @@ class _ColaboradoresTallerPageState
   }
 
   Future<void> _toggle(ColaboradorTaller item, bool activo) async {
+    final permisos = _permisosActuales;
+    if (!permisos.canRead || !permisos.canUpdate) return;
     try {
       await _api.cambiarEstatus(item.idopv, activo);
       _reload();
@@ -82,7 +100,23 @@ class _ColaboradoresTallerPageState
     }
   }
 
-  Future<void> _crear({ColaboradorTaller? colaborador}) async {
+  Future<void> _crear({
+    ColaboradorTaller? colaborador,
+    required List<SucursalTaller> sucursalesAutorizadas,
+  }) async {
+    final editando = colaborador != null;
+    final permisos = _permisosActuales;
+    if (!permisos.canRead ||
+        (editando ? !permisos.canUpdate : !permisos.canCreate)) {
+      return;
+    }
+    if (sucursalesAutorizadas.isEmpty ||
+        (colaborador != null &&
+            !sucursalesAutorizadas.any(
+              (sucursal) => sucursal.codigo == colaborador.suc,
+            ))) {
+      return;
+    }
     final formKey = GlobalKey<FormState>();
     final nombre = TextEditingController(),
         apelp = TextEditingController(),
@@ -95,7 +129,6 @@ class _ColaboradoresTallerPageState
     String departamento = colaborador?.departamento.toUpperCase() == 'BISELADO'
         ? 'BISELADO'
         : 'TALLER';
-    final editando = colaborador != null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -139,12 +172,13 @@ class _ColaboradoresTallerPageState
                       labelText: 'Sucursal',
                       floatingLabelBehavior: FloatingLabelBehavior.always,
                     ),
-                    items: _sucursalesDisponibles
+                    items: sucursalesAutorizadas
+                        .map((sucursal) => sucursal.codigo)
                         .map(
                           (value) => DropdownMenuItem(
                             value: value,
                             child: Text(
-                              _etiquetaSucursal(value),
+                              _etiquetaSucursal(value, sucursalesAutorizadas),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -175,6 +209,13 @@ class _ColaboradoresTallerPageState
       ),
     );
     if (ok != true) return;
+    final permisosActuales = _permisosActuales;
+    if (!permisosActuales.canRead ||
+        (editando
+            ? !permisosActuales.canUpdate
+            : !permisosActuales.canCreate)) {
+      return;
+    }
     try {
       if (editando) {
         await _api.actualizar(
@@ -209,9 +250,7 @@ class _ColaboradoresTallerPageState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               apiErrorMessage(
@@ -236,37 +275,81 @@ class _ColaboradoresTallerPageState
     ),
   );
 
-  List<String> _sucursales(List<ColaboradorTaller> items) {
-    final values = items
-        .map((item) => item.suc)
-        .where((s) => s.isNotEmpty)
-        .toSet();
-    return values.toList()..sort();
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          onPressed: () => context.go('/'),
-          icon: const Icon(Icons.arrow_back),
+    final permisosAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(colaboradoresTallerPermissionQuery),
+    );
+    return permisosAsync.when(
+      loading: () =>
+          _scaffold(body: const Center(child: CircularProgressIndicator())),
+      error: (error, _) => _scaffold(
+        body: Center(
+          child: Text(
+            'No se pudieron consultar permisos: ${apiErrorMessage(error)}',
+          ),
         ),
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Colaboradores de Taller'),
-            Text(
-              'Registro y activación de colaboradores',
-              style: TextStyle(fontSize: 12),
+      ),
+      data: (permisos) => permisos.canRead
+          ? _buildAuthorized(permisos)
+          : _scaffold(
+              body: const Center(
+                child: Text(
+                  'No tienes permiso de lectura para colaboradores de taller.',
+                ),
+              ),
             ),
-          ],
+    );
+  }
+
+  Widget _scaffold({required Widget body, List<Widget> actions = const []}) =>
+      Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            onPressed: () => context.go('/'),
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Colaboradores de Taller'),
+              Text(
+                'Registro y activación de colaboradores',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+          actions: actions,
         ),
-        actions: [
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [AppColors.canvas, AppColors.canvasAlt],
+            ),
+          ),
+          child: body,
+        ),
+      );
+
+  Widget _buildAuthorized(
+    EffectiveFrontCrudPermission permisos,
+  ) => FutureBuilder<ColaboradoresTallerResultado>(
+    future: _future ??= _api.listar(),
+    builder: (context, snapshot) {
+      final result = snapshot.data;
+      final sucursalesAutorizadas =
+          result?.sucursales ?? const <SucursalTaller>[];
+      final sucursales = sucursalesAutorizadas
+          .map((item) => item.codigo)
+          .toList(growable: false);
+      final sucursalesAutorizadasSet = sucursales.toSet();
+      final acciones = <Widget>[
+        if (permisos.canCreate && sucursales.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: TextButton.icon(
-              onPressed: _crear,
+              onPressed: () =>
+                  _crear(sucursalesAutorizadas: sucursalesAutorizadas),
               style: TextButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: AppColors.navy,
@@ -275,179 +358,180 @@ class _ColaboradoresTallerPageState
               label: const Text('Nuevo colaborador'),
             ),
           ),
-          IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
-        ],
-      ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppColors.canvas, AppColors.canvasAlt],
+        IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
+      ];
+
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return _scaffold(
+          actions: acciones,
+          body: const Center(child: CircularProgressIndicator()),
+        );
+      }
+      if (snapshot.hasError) {
+        return _scaffold(
+          actions: acciones,
+          body: Center(
+            child: Text(
+              'No se pudieron cargar los colaboradores: ${snapshot.error}',
+            ),
           ),
-        ),
-        child: FutureBuilder<ColaboradoresTallerResultado>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                child: Text(
-                  'No se pudieron cargar los colaboradores: ${snapshot.error}',
-                ),
-              );
-            }
-            final result =
-                snapshot.data ??
-                const ColaboradoresTallerResultado(items: [], sucursales: []);
-            final allItems = result.items;
-            final sucursales = result.sucursales.isEmpty
-                ? _sucursales(allItems)
-                : result.sucursales.map((item) => item.codigo).toList();
-            _nombresSucursales = {
-              for (final item in result.sucursales) item.codigo: item.nombre,
-            };
-            _sucursalesDisponibles = sucursales;
-            final items = allItems.where((item) {
-              final coincideSucursal =
-                  _sucursalSeleccionada == null ||
-                  item.suc == _sucursalSeleccionada;
-              final coincideDepartamento =
-                  _departamentoSeleccionado == null ||
-                  item.departamento == _departamentoSeleccionado;
-              final coincideEstatus =
-                  _estatusSeleccionado == null ||
-                  item.estatus.toUpperCase() == _estatusSeleccionado;
-              final coincideNombre = _contiene(
-                item.nombre,
-                _nombreSeleccionado,
-              );
-              final coincideApellidos = _contiene(
-                item.apellidos,
-                _apellidosSeleccionado,
-              );
-              return coincideSucursal &&
-                  coincideDepartamento &&
-                  coincideEstatus &&
-                  coincideNombre &&
-                  coincideApellidos;
-            }).toList();
-            if (items.isEmpty) {
-              return Column(
-                children: [
-                  _filters(sucursales),
-                  const Expanded(
-                    child: Center(
-                      child: Text(
-                        'No hay colaboradores para la sucursal seleccionada.',
-                      ),
-                    ),
+        );
+      }
+      final allItems = (result?.items ?? const <ColaboradorTaller>[])
+          .where((item) => sucursalesAutorizadasSet.contains(item.suc))
+          .toList(growable: false);
+      final items = allItems.where((item) {
+        final coincideSucursal =
+            _sucursalSeleccionada == null || item.suc == _sucursalSeleccionada;
+        final coincideDepartamento =
+            _departamentoSeleccionado == null ||
+            item.departamento == _departamentoSeleccionado;
+        final coincideEstatus =
+            _estatusSeleccionado == null ||
+            item.estatus.toUpperCase() == _estatusSeleccionado;
+        final coincideNombre = _contiene(item.nombre, _nombreSeleccionado);
+        final coincideApellidos = _contiene(
+          item.apellidos,
+          _apellidosSeleccionado,
+        );
+        return coincideSucursal &&
+            coincideDepartamento &&
+            coincideEstatus &&
+            coincideNombre &&
+            coincideApellidos;
+      }).toList();
+      if (items.isEmpty) {
+        return _scaffold(
+          actions: acciones,
+          body: Column(
+            children: [
+              _filters(sucursalesAutorizadas),
+              Expanded(
+                child: Center(
+                  child: Text(
+                    sucursales.isEmpty
+                        ? 'No tienes sucursales autorizadas para colaboradores.'
+                        : 'No hay colaboradores para la sucursal seleccionada.',
                   ),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                _filters(sucursales),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: Card(
-                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Scrollbar(
-                        thumbVisibility: false,
-                        interactive: true,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.vertical,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minWidth: 980),
-                              child: DataTable(
-                                columns: const [
-                                  DataColumn(label: Text('ID')),
-                                  DataColumn(label: Text('Nombre')),
-                                  DataColumn(label: Text('Apellidos')),
-                                  DataColumn(label: Text('Sucursal')),
-                                  DataColumn(label: Text('Departamento')),
-                                  DataColumn(label: Text('Estatus')),
-                                  DataColumn(label: Text('Acción')),
-                                ],
-                                rows: items
-                                    .map(
-                                      (item) => DataRow(
-                                        cells: [
-                                          DataCell(Text(item.idopv)),
-                                          DataCell(Text(item.nombre)),
-                                          DataCell(Text(item.apellidos)),
-                                          DataCell(Text(item.suc)),
-                                          DataCell(
-                                            Text(
-                                              _etiquetaDepartamento(
-                                                item.departamento,
-                                              ),
-                                            ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return _scaffold(
+        actions: acciones,
+        body: Column(
+          children: [
+            _filters(sucursalesAutorizadas),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Card(
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Scrollbar(
+                    thumbVisibility: false,
+                    interactive: true,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.vertical,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 980),
+                          child: DataTable(
+                            columns: const [
+                              DataColumn(label: Text('ID')),
+                              DataColumn(label: Text('Nombre')),
+                              DataColumn(label: Text('Apellidos')),
+                              DataColumn(label: Text('Sucursal')),
+                              DataColumn(label: Text('Departamento')),
+                              DataColumn(label: Text('Estatus')),
+                              DataColumn(label: Text('Acción')),
+                            ],
+                            rows: items
+                                .map(
+                                  (item) => DataRow(
+                                    cells: [
+                                      DataCell(Text(item.idopv)),
+                                      DataCell(Text(item.nombre)),
+                                      DataCell(Text(item.apellidos)),
+                                      DataCell(Text(item.suc)),
+                                      DataCell(
+                                        Text(
+                                          _etiquetaDepartamento(
+                                            item.departamento,
                                           ),
-                                          DataCell(Text(item.estatus)),
-                                          DataCell(
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                TextButton.icon(
-                                                  onPressed: () =>
-                                                      _crear(colaborador: item),
-                                                  icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 18,
-                                                  ),
-                                                  label: const Text('Editar'),
-                                                  style: TextButton.styleFrom(
-                                                    foregroundColor:
-                                                        AppColors.navy,
-                                                    visualDensity:
-                                                        VisualDensity.compact,
-                                                  ),
-                                                ),
-                                                Switch(
-                                                  value:
-                                                      item.estatus
-                                                          .toUpperCase() ==
-                                                      'ACTIVO',
-                                                  onChanged: (value) =>
-                                                      _toggle(item, value),
-                                                ),
-                                                Text(
-                                                  item.estatus.toUpperCase() ==
-                                                          'ACTIVO'
-                                                      ? 'Activo'
-                                                      : 'Inactivo',
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
-                                    )
-                                    .toList(),
-                              ),
-                            ),
+                                      DataCell(Text(item.estatus)),
+                                      DataCell(
+                                        permisos.canUpdate
+                                            ? Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  TextButton.icon(
+                                                    onPressed: () => _crear(
+                                                      colaborador: item,
+                                                      sucursalesAutorizadas:
+                                                          sucursalesAutorizadas,
+                                                    ),
+                                                    icon: const Icon(
+                                                      Icons.edit_outlined,
+                                                      size: 18,
+                                                    ),
+                                                    label: const Text('Editar'),
+                                                    style: TextButton.styleFrom(
+                                                      foregroundColor:
+                                                          AppColors.navy,
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                    ),
+                                                  ),
+                                                  Switch(
+                                                    value:
+                                                        item.estatus
+                                                            .toUpperCase() ==
+                                                        'ACTIVO',
+                                                    onChanged: (value) =>
+                                                        _toggle(item, value),
+                                                  ),
+                                                  Text(
+                                                    item.estatus.toUpperCase() ==
+                                                            'ACTIVO'
+                                                        ? 'Activo'
+                                                        : 'Inactivo',
+                                                  ),
+                                                ],
+                                              )
+                                            : Text(item.estatus),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                                .toList(),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 
-  String _etiquetaSucursal(String codigo) {
-    final nombre = _nombresSucursales[codigo];
-    return nombre == null || nombre.isEmpty ? codigo : '$codigo - $nombre';
+  String _etiquetaSucursal(
+    String codigo,
+    List<SucursalTaller> sucursalesAutorizadas,
+  ) {
+    final sucursal = sucursalesAutorizadas.firstWhere(
+      (item) => item.codigo == codigo,
+      orElse: () => SucursalTaller(codigo: codigo, nombre: ''),
+    );
+    return sucursal.nombre.isEmpty ? codigo : '$codigo - ${sucursal.nombre}';
   }
 
   String _etiquetaDepartamento(String departamento) {
@@ -462,7 +546,7 @@ class _ColaboradoresTallerPageState
     return valor.toUpperCase().contains(cleanFilter);
   }
 
-  Widget _filters(List<String> sucursales) => Card(
+  Widget _filters(List<SucursalTaller> sucursalesAutorizadas) => Card(
     margin: const EdgeInsets.fromLTRB(16, 16, 16, 12),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -498,11 +582,14 @@ class _ColaboradoresTallerPageState
                     value: null,
                     child: Text('Seleccione'),
                   ),
-                  ...sucursales.map(
-                    (s) => DropdownMenuItem(
-                      value: s,
+                  ...sucursalesAutorizadas.map(
+                    (sucursal) => DropdownMenuItem(
+                      value: sucursal.codigo,
                       child: Text(
-                        _etiquetaSucursal(s),
+                        _etiquetaSucursal(
+                          sucursal.codigo,
+                          sucursalesAutorizadas,
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),

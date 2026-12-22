@@ -57,6 +57,9 @@
 ## Merma
 - Feature: `lib/features/modulos/merma`.
 - La evidencia adjunta en alta/edicion de articulo se comprime antes de generar el data URL; si queda por encima de 500 KB se bloquea y se solicita una imagen mas ligera.
+- Aplicar permisos efectivos Front/Backend antes de cada lectura o escritura: `DAT_JAA_MERM→mermas` para gestión, `DAT_CONSU_MERMA→mermas` para consulta/reportes, `DAT_AUDIT_MERMA→mermas` para auditoría y `DAT_JAA_MERM→datart` para búsqueda directa de artículos.
+- La UI usa R para lecturas; C para alta de documentos y renglones; U para editar, solicitar autorización, revisar, contabilizar, anular y auditar; D para quitar renglones o cancelar documento vacío. Conservar además reglas actuales de rol, estatus y sucursal. El API mantiene validación autoritativa.
+- Motivos, clasificaciones, estatus y áreas usan endpoints compartidos: el guard API permite cualquier Front de Merma autorizado y no recibe código Front. No asignarles un permiso Front arbitrario; conservar guard del API.
 
 ## Transferencias entre sucursales
 - Feature: `lib/features/modulos/transferencias`.
@@ -111,3 +114,21 @@
 ## Contrato horario CDMX (2026-11-04)
 
 Fechas comerciales usan adaptación compartida SQL/API/Flutter, sin falsa Z ni conversión por zona del dispositivo; auditoría conserva UTC. MB51 adapta FCND/FCNC y filtros de calendario; PS/conteos comparten contrato central de respuesta. Mantener separado alcance de reparación FCNC de 15 filas NC300007708 y despliegue preventivo pendiente. [Contrato y validación](../../../../ioe-api/docs/CONTRATO_FECHAS_CDMX.md).
+
+## Autorización de Conteos (2026-12-18)
+- UI debe consultar el CRUD exacto de cada endpoint Backend; ocultar sincronización si falta U de Conteos o R de Capturas.
+- Los selectores toman asignaciones activas del mismo módulo. Grupo total explícito es la única opción global.
+- Mantener las reglas de estado e impacto de `apply-adjustment`; CRUD genérico no sustituye autorización de negocio.
+
+
+## Ola76 — Sugeridos y órdenes de compra
+
+Cálculo consulta DAT_JAA_SUG. Lista, artículos por proveedor, alta y documentos de compra consultan DAT_ORD_COMP. GET /sugeridos/catalogos/sucursales usa ordenes=1 para el selector de órdenes. La operación del servidor determina el alcance de los datos. Solo grupo Front 0 efectivo concede alcance general. Sin vínculos activos se conserva la sucursal propia válida distinta de 000. Las restricciones de jefatura siguen separadas.
+
+## Traspasos entre almacenes — CRUD y sucursales (2026-12-20)
+
+- Feature `lib/features/modulos/traspasos_almacenes`, ruta `/#/modulos/traspasos-almacenes`, Front `DAT_JAA_TRAS`.
+- La pantalla consulta permiso Front efectivo; API exige R/C/U/D por método. No añadir selector manual de Backend ni autorización fija por rol/sucursal.
+- Cargar sucursales desde `/traspasos-almacenes/catalogos/sucursales`; API limita selector, origen/destino y documentos a UMS exacto o `USUARIO.SUC` válida. JRQ consumidor usa `GET /jrq/:tabla?front=DAT_JAA_TRAS` en modo R.
+- Mantener historia, documentos fuente, selección/artículos y transiciones. Guard CRUD no sustituye validaciones de estado/inventario ni regla DF01 de receptor Taller/Biselado.
+- DEV grants: grupos 3 y 13009 con máximo R/C/U/D en `traspasos-almacenes`, `datart` y `jrq`; UAT física pendiente. Grupo 13009 no tiene usuarios efectivos por prioridad de asignación directa; no se agregaron membresías.

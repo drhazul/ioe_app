@@ -1,6 +1,8 @@
+import 'package:ioe_app/features/masterdata/access/access_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../home/home_providers.dart';
 import 'access_models.dart';
 import 'access_providers.dart';
 
@@ -104,8 +106,11 @@ class _EnrollmentCard extends ConsumerWidget {
 
   Future<void> _update(WidgetRef ref, BuildContext context, FrontGroupEnrollment updated) async {
     try {
+      final container = ProviderScope.containerOf(context, listen: false);
       await ref.read(accessApiProvider).setFrontEnrollment(roleId, updated);
-      ref.invalidate(frontEnrollmentsProvider(roleId));
+      container.invalidate(effectiveFrontCrudPermissionProvider);
+      container.invalidate(homeModulesProvider);
+      container.invalidate(frontEnrollmentsProvider(roleId));
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
@@ -138,7 +143,7 @@ class _EnrollmentCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Switch(
                   value: enrollment.activo,
-                  onChanged: (v) => _update(
+                  onChanged: !canWriteAccess(context) ? null : (v) => _update(
                     ref,
                     context,
                     FrontGroupEnrollment(

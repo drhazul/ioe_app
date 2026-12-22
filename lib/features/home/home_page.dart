@@ -6,6 +6,7 @@ import 'package:ioe_app/core/open_new_window.dart';
 import 'home_providers.dart';
 import 'home_models.dart';
 import '../../core/widgets/legal_links.dart';
+import '../masterdata/access/access_providers.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -26,7 +27,10 @@ class HomePage extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.refresh(homeModulesProvider.future),
+        onRefresh: () {
+          ref.invalidate(effectiveFrontCrudPermissionProvider);
+          return ref.refresh(homeModulesProvider.future);
+        },
         child: Builder(
           builder: (context) {
             if (auth.isLoading) {
@@ -56,6 +60,7 @@ class HomePage extends ConsumerWidget {
             final modulesAsync = ref.watch(homeModulesProvider);
 
             return modulesAsync.when(
+              skipLoadingOnRefresh: false,
               data: (data) => _ModulesList(response: data),
               loading: () => ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -141,16 +146,7 @@ class _ModulesListStatefulState extends State<_ModulesListStateful> {
       grouped.putIfAbsent(key, () => []).add(m);
     }
 
-    final rrhhCatalog = _buildHrModulesForRole(
-      roleId: widget.response.roleId,
-      searchTerm: term,
-      sourceModules: modulos,
-    );
-    if (rrhhCatalog.isEmpty) {
-      grouped.remove('RRHH');
-    } else {
-      grouped['RRHH'] = rrhhCatalog;
-    }
+    grouped.remove('RRHH');
 
     final keys = grouped.keys.toList()..sort();
     if (keys.remove('OTROS')) keys.add('OTROS');
@@ -189,70 +185,6 @@ class _ModulesListStatefulState extends State<_ModulesListStateful> {
         ),
       ),
     );
-  }
-
-  List<HomeModule> _buildHrModulesForRole({
-    required int roleId,
-    required String searchTerm,
-    required List<HomeModule> sourceModules,
-  }) {
-    final rrhhFromDb = sourceModules
-        .where((m) {
-          final code = m.codigo.trim().toUpperCase();
-          final depto = (m.depto ?? '').trim().toUpperCase();
-          return depto == 'RRHH' ||
-              code.startsWith('RRHH_') ||
-              code == 'RELOJ_CHECADOR';
-        })
-        .map((m) {
-          final code = m.codigo.trim().toUpperCase();
-          final nombre = code == 'RELOJ_CHECADOR'
-              ? 'KIOSKO RELOJ CHECADOR'
-              : m.nombre;
-          return HomeModule(
-            codigo: m.codigo,
-            nombre: nombre,
-            depto: 'RRHH',
-            activo: m.activo,
-          );
-        })
-        .toList();
-
-    final curated = <HomeModule>[];
-    for (final m in rrhhFromDb) {
-      final code = m.codigo.trim().toUpperCase();
-      if (code == 'RELOJ_CHECADOR') {
-        curated.add(m);
-        continue;
-      }
-      if (code == 'RRHH_CONSULTAS') {
-        curated.add(
-          const HomeModule(
-            codigo: 'RELOJ_RRHH_CTRL',
-            nombre: 'GESTION COLABORADORES Y NOMINA',
-            depto: 'RRHH',
-            activo: true,
-          ),
-        );
-      }
-    }
-
-    late final List<HomeModule> visible;
-    if (roleId == 1 || roleId == 2 || roleId == 0) {
-      visible = curated;
-    } else {
-      visible = curated.where((m) {
-        final code = m.codigo.trim().toUpperCase();
-        return code == 'RELOJ_CHECADOR' || code == 'RRHH_ESS';
-      }).toList();
-    }
-
-    if (searchTerm.isEmpty) return visible;
-    final needle = searchTerm.toLowerCase();
-    return visible.where((m) {
-      final text = ('${m.codigo} ${m.nombre}').toLowerCase();
-      return text.contains(needle);
-    }).toList();
   }
 }
 
@@ -325,6 +257,16 @@ class _DeptoHeader extends StatelessWidget {
   }
 }
 
+String? mermaHomeRouteForCode(String rawCode) {
+  return switch (rawCode.trim().toUpperCase()) {
+    'DAT_JAA_MERM' || 'MERMA_GESTION' || 'MERMA' => '/modulos/merma/gestion',
+    'DAT_CONSU_MERMA' || 'MERMA_CONSULTA' => '/modulos/merma/consulta',
+    'DAT_AUDIT_MERMA' || 'MERMA_AUDITORIA' => '/modulos/merma/auditoria',
+    'MERMA_REPORTES' => '/modulos/merma/reportes',
+    _ => null,
+  };
+}
+
 class _ModuleRow extends StatelessWidget {
   const _ModuleRow({required this.module});
 
@@ -345,10 +287,7 @@ class _ModuleRow extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(right: 10),
-              child: Icon(
-                _iconForModuleCode(module.codigo),
-                color: const Color(0xFF44525F),
-              ),
+              child: Icon(_iconForModuleCode(), color: const Color(0xFF44525F)),
             ),
             Expanded(
               child: Column(
@@ -390,7 +329,7 @@ class _ModuleRow extends StatelessWidget {
   }
 
   void _navigate(BuildContext context) {
-    final path = _resolveRoute();
+    final path = module.homeRoute;
     if (path == null) {
       _showComingSoon(context);
       return;
@@ -399,7 +338,7 @@ class _ModuleRow extends StatelessWidget {
   }
 
   void _openInNewWindow(BuildContext context) {
-    final path = _resolveRoute();
+    final path = module.homeRoute;
     if (path == null) {
       _showComingSoon(context);
       return;
@@ -410,25 +349,23 @@ class _ModuleRow extends StatelessWidget {
     }
   }
 
-  String? _resolveRoute() {
-    final moduloCode = module.codigo.toUpperCase();
+  IconData _iconForModuleCode() {
+    return Icons.grid_view_rounded;
+  }
+}
+
+extension HomeNavigation on HomeModule {
+  String? get homeRoute {
+    final moduloCode = codigo.trim().toUpperCase();
+    final mermaRoute = mermaHomeRouteForCode(moduloCode);
+    if (mermaRoute != null) return mermaRoute;
     const routeByCode = <String, String>{
-      'RRHH_MARCAJE': '/marcaje',
-      'RRHH_SUCURSALES': '/sucursales',
-      'RRHH_GEST_COLAB': '/colaboradores',
-      'RRHH_CTRL_HR': '/horarios',
-      'RRHH_INCIDENCIAS': '/incidencias',
-      'RRHH_REPORTES': '/reporte',
-      'RRHH_ESS': '/auto-servicio',
-      'RRHH_CONSULTAS': '/reloj-checador/consultas',
-      'RELOJ_RRHH_CTRL': '/reloj-checador/admin',
-      'RELOJ_CHECADOR': '/reloj-checador',
       'PV_ENTREGA_CG': '/entrega-cajas',
       'PV_CAJAS': '/punto-de-venta',
-      'PV_PROMO_GES': '/promociones',
+      'MOD_VENTAS': '/modulos/ventas',
       'DAT_CONS_CTAS': '/consulta-cuentas',
-      'DAT_MA_PROV': '/proveedores',
       'SYS_DAT_MAE': '/masterdata',
+      'ADMIN_DAT_FORM': '/masterdata/dat-form-admin',
     };
     final directRoute = routeByCode[moduloCode];
     if (directRoute != null) return directRoute;
@@ -438,9 +375,6 @@ class _ModuleRow extends StatelessWidget {
     }
     if (moduloCode == 'DAT_JAA_ALM') {
       return '/inventarios';
-    }
-    if (moduloCode == 'FAL_Y_SOB' || moduloCode == 'FALTANTES_Y_SOBRANTES') {
-      return '/faltantes-sobrantes/reporte-faltantes';
     }
     if (moduloCode == 'DAT_JAA_CAT') {
       return '/catalogo';
@@ -455,9 +389,6 @@ class _ModuleRow extends StatelessWidget {
         moduloCode == 'DAT_CTRL_CUENTAS' ||
         moduloCode == 'DAT_CONS_CTAS') {
       return '/ctrl-ctas';
-    }
-    if (moduloCode == 'SYS_DAT_MAE') {
-      return '/masterdata';
     }
     if (moduloCode == 'DAT_JAO_ORD_ANULADAS' ||
         moduloCode == 'DAT_JAO_ORD_ANULADO' ||
@@ -533,10 +464,8 @@ class _ModuleRow extends StatelessWidget {
     if (moduloCode == 'DAT_JAO_MERMA_AUTORIZADAS') {
       return '/taller/mermas-autorizadas';
     }
-    if (moduloCode == 'DAT_JAA_MERM' ||
-        moduloCode == 'MERMA_GESTION' ||
-        moduloCode == 'MERMA') {
-      return '/modulos/merma/gestion';
+    if (moduloCode == 'DAT_JAA_TRAS' || moduloCode == 'TRASPASOS_ALMACENES') {
+      return '/modulos/traspasos-almacenes';
     }
     if (moduloCode == 'DAT_JAA_TRAN' ||
         moduloCode == 'TRANSFERENCIAS' ||
@@ -563,15 +492,6 @@ class _ModuleRow extends StatelessWidget {
     }
     if (moduloCode == 'DAT_REP_TRAN') {
       return '/modulos/transferencias-reportes';
-    }
-    if (moduloCode == 'MERMA_AUDITORIA') {
-      return '/modulos/merma/auditoria';
-    }
-    if (moduloCode == 'MERMA_CONSULTA') {
-      return '/modulos/merma/consulta';
-    }
-    if (moduloCode == 'MERMA_REPORTES') {
-      return '/modulos/merma/reportes';
     }
     if (moduloCode == 'GES_CRED') {
       return '/facturacion/mtto-clientes-credito';
@@ -626,14 +546,7 @@ class _ModuleRow extends StatelessWidget {
         moduloCode == 'ESTADO_CAJON') {
       return '/estado-cajon';
     }
-    if (moduloCode == 'RELOJ_CHECADOR' ||
-        moduloCode == 'ATTENDANCE' ||
-        moduloCode == 'DAT_RELOJ_CHECADOR' ||
-        moduloCode == 'DAT_RELOJ') {
-      return '/reloj-checador/app';
-    }
-
-    final name = _normalize('${module.codigo} ${module.nombre}');
+    final name = _normalize('$codigo $nombre');
     if (name.contains('captura') && name.contains('inventario')) {
       return '/inventarios/captura';
     }
@@ -653,10 +566,6 @@ class _ModuleRow extends StatelessWidget {
     }
     if (name.contains('pago') && name.contains('servicio')) {
       return '/ps';
-    }
-    if ((name.contains('promo') || name.contains('descuento')) &&
-        name.contains('panel')) {
-      return '/promociones';
     }
     if (name.contains('merma') && name.contains('auditor')) {
       return '/modulos/merma/auditoria';
@@ -742,13 +651,6 @@ class _ModuleRow extends StatelessWidget {
         (name.contains('opv') || name.contains('caja'))) {
       return '/estado-cajon';
     }
-    if (name.contains('reloj') &&
-        (name.contains('checador') ||
-            name.contains('asistencia') ||
-            name.contains('attendance'))) {
-      return '/reloj-checador/app';
-    }
-
     return null;
   }
 
@@ -762,17 +664,5 @@ class _ModuleRow extends StatelessWidget {
         .replaceAll('ú', 'u')
         .replaceAll('ñ', 'n')
         .replaceAll(RegExp(r'\s+'), ' ');
-  }
-
-  IconData _iconForModuleCode(String codeRaw) {
-    final code = codeRaw.trim().toUpperCase();
-    if (code == 'RELOJ_CHECADOR') return Icons.fingerprint;
-    if (code == 'RELOJ_RRHH_CTRL') return Icons.dashboard_customize;
-    if (code == 'RRHH_GEST_COLAB') return Icons.people;
-    if (code == 'RRHH_CTRL_HR') return Icons.schedule;
-    if (code == 'RRHH_INCIDENCIAS') return Icons.event_note;
-    if (code == 'RRHH_REPORTES') return Icons.bar_chart;
-    if (code == 'RRHH_SUCURSALES') return Icons.business;
-    return Icons.grid_view_rounded;
   }
 }

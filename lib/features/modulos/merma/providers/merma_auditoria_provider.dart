@@ -47,9 +47,11 @@ final mermaAuditoriaPendientesProvider = FutureProvider.autoDispose
       ref,
       filters,
     ) async {
+      await requireMermaAccess(
+        ref.watch(mermaAuditoriaCrudPermissionProvider.future),
+      );
       final api = ref.read(mermaApiProvider);
-      final base = await api.fetchMermas(
-        consulta: true,
+      final base = await api.fetchAuditoriaPendientes(
         page: filters.page,
         limit: filters.limit,
         docmer: _toText(filters.docmer),

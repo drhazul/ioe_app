@@ -22,6 +22,7 @@ class _DetalleDevolucionPageState extends ConsumerState<DetalleDevolucionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canUpdate = ref.watch(devolucionesPuedeActualizarProvider).valueOrNull == true;
     final detailAsync = ref.watch(devolucionDetalleProvider(widget.idfolDev));
     return Scaffold(
       appBar: AppBar(
@@ -98,14 +99,14 @@ class _DetalleDevolucionPageState extends ConsumerState<DetalleDevolucionPage> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: _loadingAction
+                        onPressed: !canUpdate || _loadingAction
                             ? null
                             : () => _devolverTodo(detail),
                         icon: const Icon(Icons.done_all),
                         label: const Text('Devolver TODO'),
                       ),
                       FilledButton.icon(
-                        onPressed: _loadingAction || selectedCount == 0
+                        onPressed: !canUpdate || _loadingAction || selectedCount == 0
                             ? null
                             : () => _devolverSeleccionados(
                                 detail,
@@ -118,7 +119,7 @@ class _DetalleDevolucionPageState extends ConsumerState<DetalleDevolucionPage> {
                       ),
                       FilledButton.icon(
                         onPressed:
-                            !_loadingAction && detail.summary.linesSelected > 0
+                            canUpdate && !_loadingAction && detail.summary.linesSelected > 0
                             ? () => context.go(
                                 '/punto-venta/devoluciones/${Uri.encodeComponent(widget.idfolDev)}/detalle',
                               )
@@ -138,7 +139,7 @@ class _DetalleDevolucionPageState extends ConsumerState<DetalleDevolucionPage> {
                   _LinesTable(
                     lines: detail.lines,
                     selectedIds: normalizedSelectedIds,
-                    selectionEnabled: !_loadingAction,
+                    selectionEnabled: canUpdate && !_loadingAction,
                     isLineSelectable: _isLineSelectable,
                     onToggleSelected: _toggleLineSelection,
                     onEditCtdd: (line) => _editCtdd(line),
@@ -666,7 +667,7 @@ class _LinesTable extends StatelessWidget {
                         width: 60,
                         child: IconButton(
                           tooltip: 'Editar CTDD',
-                          onPressed: () => onEditCtdd(line),
+                          onPressed: selectionEnabled ? () => onEditCtdd(line) : null,
                           icon: const Icon(Icons.edit_outlined, size: 18),
                         ),
                       ),

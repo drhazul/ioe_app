@@ -20,6 +20,7 @@ import 'datart_models.dart';
 import 'datart_providers.dart';
 import 'jrq_models.dart';
 import 'jrq_providers.dart';
+import 'ord_delivery_time.dart';
 import 'pvticketlog_models.dart';
 import 'pvticketlog_providers.dart';
 
@@ -84,6 +85,9 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(cotizacionPuedeActualizarProvider);
+    final ticketLogPermission = ref.watch(pvTicketLogCrudProvider);
+    final ordPermission = ref.watch(pvCtrOrdsCrudProvider);
     final cotizacionAsync = ref.watch(cotizacionProvider(widget.idfol));
     final localState = ref.watch(cotizacionLocalProvider(widget.idfol));
     ref.listen<AsyncValue<List<PvTicketLogItem>>>(
@@ -96,13 +100,31 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
               .read(cotizacionLocalProvider(widget.idfol).notifier)
               .mergeRemote(remoteItems);
           _didMergeRemote = true;
-          _syncPendingItems();
+          if (!mounted) return;
+          final canUpdate = await ref
+              .read(cotizacionPuedeActualizarProvider.future)
+              .catchError((_) => false);
+          if (!mounted) return;
+          final cot = await ref
+              .read(cotizacionProvider(widget.idfol).future)
+              .then<PvCtrFolAsvrModel?>((value) => value, onError: (_) => null);
+          if (mounted && cotizacionEditable(cot?.esta, canUpdate)) {
+            await _syncPendingItems();
+          }
         });
       },
     );
 
     return cotizacionAsync.when(
-      data: (cot) => _buildScaffold(context, cot, localState),
+      data: (cot) => _buildScaffold(
+        context,
+        cot,
+        localState,
+        permission.valueOrNull == true,
+        ticketLogPermission.valueOrNull?.canDelete == true,
+        ordPermission.valueOrNull?.canUpdate == true,
+        ordPermission.valueOrNull?.canDelete == true,
+      ),
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('Error: $e'))),
@@ -113,9 +135,17 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     BuildContext context,
     PvCtrFolAsvrModel cot,
     CotizacionLocalState localState,
+    bool canUpdate,
+    bool canDeleteTicketLog,
+    bool canUpdateOrd,
+    bool canDeleteOrd,
   ) {
-    final isEstadoPagado = _isEstadoPagado(cot.esta);
-    if (!isEstadoPagado && !_didRequestInitialQuickUpcFocus) {
+    final quoteStateEditable = const {
+      'PENDIENTE',
+      'EDITANDO',
+    }.contains(cot.esta?.trim().toUpperCase());
+    final isReadOnly = !quoteStateEditable || !canUpdate;
+    if (!isReadOnly && !_didRequestInitialQuickUpcFocus) {
       _didRequestInitialQuickUpcFocus = true;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _requestQuickUpcFocus(),
@@ -162,7 +192,7 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
         actions: [
           IconButton(
             tooltip: 'Pago y cierre',
-            onPressed: isEstadoPagado || _openingCierre
+            onPressed: isReadOnly || _openingCierre
                 ? null
                 : () => _openPagoYCierre(cot),
             icon: const Icon(Icons.point_of_sale_outlined),
@@ -174,7 +204,10 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
         cot,
         localState,
         razonSocial,
-        isReadOnly: isEstadoPagado,
+        isReadOnly: isReadOnly,
+        canDeleteTicketLog: canDeleteTicketLog && quoteStateEditable,
+        canUpdateOrd: canUpdateOrd && quoteStateEditable,
+        canDeleteOrd: canDeleteOrd && quoteStateEditable,
       ),
     );
   }
@@ -185,6 +218,9 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     CotizacionLocalState localState,
     String razonSocial, {
     required bool isReadOnly,
+    required bool canDeleteTicketLog,
+    required bool canUpdateOrd,
+    required bool canDeleteOrd,
   }) {
     final datArtQuery = DatArtQuery(
       suc: cot.suc ?? '',
@@ -210,11 +246,19 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
         _appliedCyl != null ||
         _appliedAdic != null;
     final datArtAsync = ref.watch(datArtListProvider(datArtQuery));
-    final depaAsync = ref.watch(jrqDepaListProvider);
-    final subdAsync = ref.watch(jrqSubdListProvider(_selectedDepa));
-    final clasAsync = ref.watch(jrqClasListProvider(_selectedSubd));
-    final sclaAsync = ref.watch(jrqSclaListProvider(_selectedClas));
-    final scla2Async = ref.watch(jrqScla2ListProvider(_selectedScla));
+    final depaAsync = ref.watch(jrqDepaListProvider('PV_CAJAS'));
+    final subdAsync = ref.watch(
+      jrqSubdListProvider(('PV_CAJAS', _selectedDepa)),
+    );
+    final clasAsync = ref.watch(
+      jrqClasListProvider(('PV_CAJAS', _selectedSubd)),
+    );
+    final sclaAsync = ref.watch(
+      jrqSclaListProvider(('PV_CAJAS', _selectedClas)),
+    );
+    final scla2Async = ref.watch(
+      jrqScla2ListProvider(('PV_CAJAS', _selectedScla)),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 1100;
@@ -227,6 +271,9 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
         final leftPanel = _LeftPanel(
           localState: localState,
           readOnly: isReadOnly,
+          canDelete: canDeleteTicketLog,
+          canUpdateOrd: canUpdateOrd,
+          canDeleteOrd: canDeleteOrd,
           listHeight: leftPanelListHeight,
           quickCapture: _QuickUpcPanel(
             controller: _quickUpcCtrl,
@@ -531,6 +578,22 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
       return;
     }
     if (item.syncStatus == SyncStatus.synced) {
+      final canDelete = await ref
+          .read(pvTicketLogCrudProvider.future)
+          .then<bool>(
+            (permissions) => permissions.canDelete,
+            onError: (_) => false,
+          );
+      if (!canDelete) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sin permiso para quitar líneas del ticket'),
+            ),
+          );
+        }
+        return;
+      }
       try {
         await ref.read(pvTicketLogApiProvider).remove(item.id);
         ref.invalidate(pvTicketLogListProvider(widget.idfol));
@@ -546,6 +609,76 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     ref
         .read(cotizacionLocalProvider(widget.idfol).notifier)
         .removeItem(item.id);
+  }
+
+  Future<String> _deleteOrdFromQuoteLine(
+    CotizacionLocalItem item, {
+    required String iord,
+    required String ticketId,
+  }) async {
+    final canDelete = await ref
+        .read(pvCtrOrdsCrudProvider.future)
+        .then<bool>(
+          (permissions) => permissions.canDelete,
+          onError: (_) => false,
+        );
+    if (!canDelete) throw Exception('Sin permiso para eliminar la ORD');
+    final response = await ref
+        .read(newOrdApiProvider)
+        .deleteFromQuoteLine(
+          DeleteOrdFromQuoteLineRequest(
+            iord: iord,
+            ticketId: ticketId,
+            idfol: widget.idfol,
+            art: item.art,
+          ),
+        );
+    await _clearOrdFromItem(item);
+    await _refreshRemoteTicketLog(replace: true);
+    return response.message.trim().isNotEmpty
+        ? response.message.trim()
+        : 'ORD eliminada correctamente';
+  }
+
+  Future<void> _confirmDeleteOrdFromQuoteLine(
+    CotizacionLocalItem item, {
+    required String iord,
+    required String ticketId,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar ORD'),
+        content: Text('¿Deseas eliminar la ORD $iord?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('No'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sí, eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final message = await _deleteOrdFromQuoteLine(
+        item,
+        iord: iord,
+        ticketId: ticketId,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_ordErrorMessage(error))));
+    }
   }
 
   Future<bool> _markPendiente() async {
@@ -801,6 +934,31 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
       return;
     }
 
+    final ordExistente = (targetItem.ord ?? '').trim();
+    var canUpdateOrd = false;
+    var canDeleteOrd = false;
+    try {
+      final permissions = await ref.read(pvCtrOrdsCrudProvider.future);
+      canUpdateOrd = permissions.canUpdate;
+      canDeleteOrd = permissions.canDelete;
+    } catch (_) {}
+    if (!canUpdateOrd) {
+      if (ordExistente.isNotEmpty && canDeleteOrd) {
+        await _confirmDeleteOrdFromQuoteLine(
+          targetItem,
+          iord: ordExistente,
+          ticketId: ticketId,
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sin permiso para crear o actualizar ORD'),
+          ),
+        );
+      }
+      return;
+    }
+
     final art = (targetItem.art ?? '').trim();
     if (art.isEmpty) {
       if (mounted) {
@@ -829,7 +987,6 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     }
 
     final clien = cot.clien ?? 0;
-    final ordExistente = (targetItem.ord ?? '').trim();
     Map<String, dynamic>? existingHeader;
     if (ordExistente.isNotEmpty) {
       try {
@@ -843,7 +1000,7 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
 
     final initialTipo = _extractOrdTipo(existingHeader) ?? kOrdTipoTallado;
     final initialFechaEntrega = _extractDateField(existingHeader, 'FCNM');
-    final initialHrEnt = _extractDateField(existingHeader, 'HR_ENT');
+    final initialHrEnt = ordDeliveryTime(existingHeader?['HR_ENT']);
     final initialComad = _extractStringField(existingHeader, 'COMAD');
     final initialDescArt =
         _extractStringField(existingHeader, 'DESCART') ?? targetItem.des ?? '';
@@ -865,11 +1022,10 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
         ordExistente: ordExistente.isEmpty ? null : ordExistente,
         tipoInicial: initialTipo,
         fechaEntregaInicial: initialFechaEntrega,
-        hrEntInicial: initialHrEnt == null
-            ? null
-            : '${initialHrEnt.hour.toString().padLeft(2, '0')}:${initialHrEnt.minute.toString().padLeft(2, '0')}',
+        hrEntInicial: initialHrEnt,
         comadInicial: initialComad,
       ),
+      canDeleteOrd: canDeleteOrd,
       onAuthorizeRelation: (passwordSupervisor) async {
         try {
           return await ref
@@ -892,21 +1048,11 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
           throw Exception('No existe una ORD para eliminar en este renglón');
         }
         try {
-          final response = await ref
-              .read(newOrdApiProvider)
-              .deleteFromQuoteLine(
-                DeleteOrdFromQuoteLineRequest(
-                  iord: ordExistente,
-                  ticketId: ticketId,
-                  idfol: widget.idfol,
-                  art: art,
-                ),
-              );
-          await _clearOrdFromItem(targetItem);
-          await _refreshRemoteTicketLog(replace: true);
-          return response.message.trim().isNotEmpty
-              ? response.message.trim()
-              : 'ORD eliminada correctamente';
+          return await _deleteOrdFromQuoteLine(
+            targetItem,
+            iord: ordExistente,
+            ticketId: ticketId,
+          );
         } catch (error) {
           throw Exception(_ordErrorMessage(error));
         }
@@ -1560,11 +1706,6 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     return '${b[0]}${b[1]}${b[2]}${b[3]}-${b[4]}${b[5]}-${b[6]}${b[7]}-${b[8]}${b[9]}-${b[10]}${b[11]}${b[12]}${b[13]}${b[14]}${b[15]}';
   }
 
-  bool _isEstadoPagado(String? estado) {
-    final value = (estado ?? '').trim().toUpperCase();
-    return value == 'PAGADO' || value == 'TRANSMITIR';
-  }
-
   CotizacionLocalItem _toLocalItem(PvTicketLogItem item) {
     final qty = item.ctd ?? 0;
     final price = item.pvta ?? 0;
@@ -1638,7 +1779,6 @@ class _HeaderSection extends StatelessWidget {
       ),
     );
   }
-
 }
 
 class _InfoBarInline extends StatelessWidget {
@@ -1658,10 +1798,7 @@ class _InfoBarInline extends StatelessWidget {
         const SizedBox(width: 12),
         _InfoTile(label: 'Cotizacion', value: cotizacion.idfol),
         const SizedBox(width: 12),
-        _InfoTile(
-          label: 'Fecha',
-          value: formatCotizacionDate(cotizacion.fcn),
-        ),
+        _InfoTile(label: 'Fecha', value: formatCotizacionDate(cotizacion.fcn)),
         const SizedBox(width: 12),
         _InfoTile(label: 'Nombre OPV', value: cotizacion.opv ?? '-'),
         const SizedBox(width: 12),
@@ -1720,6 +1857,9 @@ class _LeftPanel extends StatelessWidget {
   const _LeftPanel({
     required this.localState,
     required this.readOnly,
+    required this.canDelete,
+    required this.canUpdateOrd,
+    required this.canDeleteOrd,
     required this.listHeight,
     this.quickCapture,
     required this.onRemove,
@@ -1730,6 +1870,9 @@ class _LeftPanel extends StatelessWidget {
 
   final CotizacionLocalState localState;
   final bool readOnly;
+  final bool canDelete;
+  final bool canUpdateOrd;
+  final bool canDeleteOrd;
   final double listHeight;
   final Widget? quickCapture;
   final Future<void> Function(CotizacionLocalItem item) onRemove;
@@ -1796,6 +1939,9 @@ class _LeftPanel extends StatelessWidget {
                     final isProtectedRow = hasOrd || isCounterMovement;
                     final isPending = item.syncStatus == SyncStatus.pending;
                     final isError = item.syncStatus == SyncStatus.error;
+                    final canRemove = isPending || isError
+                        ? !readOnly
+                        : canDelete;
                     final pvtaText = isPending
                         ? '...'
                         : item.pvta == null
@@ -1858,11 +2004,17 @@ class _LeftPanel extends StatelessWidget {
                           _TableCell(
                             width: 130,
                             child: MouseRegion(
-                              cursor: readOnly || isCounterMovement
+                              cursor:
+                                  isCounterMovement ||
+                                      (!canUpdateOrd &&
+                                          !(hasOrd && canDeleteOrd))
                                   ? SystemMouseCursors.basic
                                   : SystemMouseCursors.click,
                               child: GestureDetector(
-                                onDoubleTap: readOnly || isCounterMovement
+                                onDoubleTap:
+                                    isCounterMovement ||
+                                        (!canUpdateOrd &&
+                                            !(hasOrd && canDeleteOrd))
                                     ? null
                                     : () => onCreateOrd(item),
                                 child: Tooltip(
@@ -1880,7 +2032,7 @@ class _LeftPanel extends StatelessWidget {
                           IconButton(
                             tooltip: 'Quitar',
                             icon: const Icon(Icons.close, size: 18),
-                            onPressed: readOnly || isProtectedRow
+                            onPressed: isProtectedRow || !canRemove
                                 ? null
                                 : () => onRemove(item),
                           ),

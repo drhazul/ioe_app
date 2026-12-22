@@ -64,6 +64,88 @@ class _OrdenesTrabajoActionPageState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.action == OrdenesTrabajoInitialAction.entregar) {
+      return ref.watch(ordenesTrabajoEntregarCrudPermissionProvider).when(
+        data: (permission) => permission.canRead
+          ? _buildActionPage(context, canUpdate: permission.canUpdate)
+          : _buildPermissionPage(context, 'No tienes permiso de lectura para entregar órdenes.'),
+        error: (_, _) => _buildPermissionPage(context, 'No se pudo verificar el permiso de entrega.'),
+        loading: () => _buildPermissionPage(context, null, loading: true),
+      );
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.regresarTienda) {
+      return ref.watch(ordenesTrabajoRegresarTiendaCrudPermissionProvider).when(
+        data: (permission) => permission.canRead
+          ? _buildActionPage(context, canUpdate: permission.canUpdate)
+          : _buildPermissionPage(context, 'No tienes permiso de lectura para recibir en tienda.'),
+        error: (_, _) => _buildPermissionPage(context, 'No se pudo verificar el permiso de recepción en tienda.'),
+        loading: () => _buildPermissionPage(context, null, loading: true),
+      );
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.asignar) {
+      return ref.watch(ordenesTrabajoAsignarCrudPermissionProvider).when(
+        data: (permission) => permission.canRead
+          ? _buildActionPage(context, canUpdate: permission.canUpdate)
+          : _buildPermissionPage(context, 'No tienes permiso de lectura para asignar órdenes.'),
+        error: (_, _) => _buildPermissionPage(context, 'No se pudo verificar el permiso de asignación.'),
+        loading: () => _buildPermissionPage(context, null, loading: true),
+      );
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.recibir) {
+      return ref.watch(ordenesTrabajoRecibirCrudPermissionProvider).when(
+        data: (permission) => permission.canRead
+          ? _buildActionPage(context, canUpdate: permission.canUpdate)
+          : _buildPermissionPage(context, 'No tienes permiso de lectura para recibir órdenes.'),
+        error: (_, _) => _buildPermissionPage(context, 'No se pudo verificar el permiso de recepción.'),
+        loading: () => _buildPermissionPage(context, null, loading: true),
+      );
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.enviar) {
+      return ref.watch(ordenesTrabajoEnviarCrudPermissionProvider).when(
+        data: (permission) => permission.canRead
+          ? _buildActionPage(context, canUpdate: permission.canUpdate)
+          : _buildPermissionPage(context, 'No tienes permiso de lectura para enviar órdenes.'),
+        error: (_, _) => _buildPermissionPage(context, 'No se pudo verificar el permiso de envío.'),
+        loading: () => _buildPermissionPage(context, null, loading: true),
+      );
+    }
+    if (widget.action != OrdenesTrabajoInitialAction.trabajoTerminado) {
+      return _buildActionPage(context, canUpdate: true);
+    }
+
+    return ref
+        .watch(ordenesTrabajoTerminadoCrudPermissionProvider)
+        .when(
+          data: (permission) => permission.canRead
+              ? _buildActionPage(context, canUpdate: permission.canUpdate)
+              : _buildPermissionPage(
+                  context,
+                  'No tienes permiso de lectura para trabajo terminado.',
+                ),
+          error: (_, _) => _buildPermissionPage(
+            context,
+            'No se pudo verificar el permiso de trabajo terminado.',
+          ),
+          loading: () => _buildPermissionPage(context, null, loading: true),
+        );
+  }
+
+  Widget _buildPermissionPage(
+    BuildContext context,
+    String? message, {
+    bool loading = false,
+  }) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.action.pageTitle)),
+      body: Center(
+        child: loading
+            ? const CircularProgressIndicator()
+            : Text(message ?? 'No se pudo verificar el permiso.'),
+      ),
+    );
+  }
+
+  Widget _buildActionPage(BuildContext context, {required bool canUpdate}) {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -174,7 +256,7 @@ class _OrdenesTrabajoActionPageState
                         if (widget.action ==
                             OrdenesTrabajoInitialAction.regresarTienda) ...[
                           OutlinedButton.icon(
-                            onPressed: _processing
+                            onPressed: _processing || !canUpdate
                                 ? null
                                 : _rechazarRegresarTienda,
                             icon: const Icon(Icons.undo),
@@ -183,7 +265,7 @@ class _OrdenesTrabajoActionPageState
                           const SizedBox(width: 8),
                         ],
                         ElevatedButton.icon(
-                          onPressed: _processing ? null : _submit,
+                          onPressed: _processing || !canUpdate ? null : _submit,
                           icon: Icon(widget.action.submitIcon),
                           label: Text(widget.action.submitLabel),
                         ),
@@ -469,7 +551,7 @@ class _OrdenesTrabajoActionPageState
     try {
       final items = await ref
           .read(ordenesTrabajoApiProvider)
-          .fetchAsignarColaboradores(normalizedSuc);
+          .fetchAsignarColaboradores(normalizedSuc, paraAsignacion: true);
       if (!mounted) return;
       setState(() {
         _colaboradores = items;
@@ -499,6 +581,33 @@ class _OrdenesTrabajoActionPageState
 
   Future<void> _submit() async {
     if (_processing) return;
+    if (widget.action == OrdenesTrabajoInitialAction.entregar && !await _canUpdateEntregar()) {
+      _showError('No tienes permiso para entregar órdenes.');
+      return;
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.regresarTienda && !await _canUpdateRegresarTienda()) {
+      _showError('No tienes permiso para recibir en tienda.');
+      return;
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.asignar && !await _canUpdateAsignar()) {
+      _showError('No tienes permiso para asignar órdenes.');
+      return;
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.recibir && !await _canUpdateRecibir()) {
+      _showError('No tienes permiso para recibir órdenes.');
+      return;
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.enviar && !await _canUpdateEnviar()) {
+      _showError('No tienes permiso para enviar órdenes.');
+      return;
+    }
+    if (widget.action == OrdenesTrabajoInitialAction.trabajoTerminado &&
+        !await _canUpdateTrabajoTerminado()) {
+      _showError(
+        'No tienes permiso para actualizar órdenes por trabajo terminado.',
+      );
+      return;
+    }
     if (_relaciones.isEmpty) {
       _showError(widget.action.emptySubmitError);
       return;
@@ -531,11 +640,58 @@ class _OrdenesTrabajoActionPageState
     }
   }
 
+  Future<bool> _canUpdateTrabajoTerminado() async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoTerminadoCrudPermissionProvider.future,
+      );
+      return permission.canRead && permission.canUpdate;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canUpdateEnviar() async {
+    try {
+      final permission = await ref.read(ordenesTrabajoEnviarCrudPermissionProvider.future);
+      return permission.canRead && permission.canUpdate;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> _canUpdateRecibir() async {
+    try {
+      final permission = await ref.read(ordenesTrabajoRecibirCrudPermissionProvider.future);
+      return permission.canRead && permission.canUpdate;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> _canUpdateAsignar() async {
+    try {
+      final permission = await ref.read(ordenesTrabajoAsignarCrudPermissionProvider.future);
+      return permission.canRead && permission.canUpdate;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> _canUpdateRegresarTienda() async {
+    try {
+      final permission = await ref.read(ordenesTrabajoRegresarTiendaCrudPermissionProvider.future);
+      return permission.canRead && permission.canUpdate;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> _canUpdateEntregar() async {
+    try {
+      final permission = await ref.read(ordenesTrabajoEntregarCrudPermissionProvider.future);
+      return permission.canRead && permission.canUpdate;
+    } catch (_) { return false; }
+  }
+
   Future<void> _rechazarRegresarTienda() async {
     if (_processing ||
         widget.action != OrdenesTrabajoInitialAction.regresarTienda) {
       return;
     }
+    if (!await _canUpdateRegresarTienda()) return;
     if (_relaciones.isEmpty) {
       _showError(widget.action.emptySubmitError);
       return;

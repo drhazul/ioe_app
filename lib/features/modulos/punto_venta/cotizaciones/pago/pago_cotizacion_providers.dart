@@ -107,6 +107,7 @@ class PagoCotizacionController extends StateNotifier<PagoCotizacionState> {
   final PagoCotizacionApi _api;
 
   Future<void> initialize({
+    bool canUpdate = false,
     required String tipotran,
     required bool rqfac,
   }) async {
@@ -120,7 +121,7 @@ class PagoCotizacionController extends StateNotifier<PagoCotizacionState> {
 
     try {
       final context = await _api.fetchContext(state.idfol);
-      if (normalizedTipo == 'CA') {
+      if (canUpdate && normalizedTipo == 'CA' && !_isEstadoPagado(context.esta)) {
         await _api.updateRqfac(idfol: state.idfol, rqfac: false);
       }
       final effectiveRqfac = normalizedTipo == 'CA'

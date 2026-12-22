@@ -6,41 +6,109 @@ import 'dat_form_models.dart';
 import 'dat_form_providers.dart';
 
 class DatFormPage extends ConsumerWidget {
-  const DatFormPage({super.key});
+  const DatFormPage({super.key, this.admin = false});
+  final bool admin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final datFormsAsync = ref.watch(datFormListProvider);
+    final permissions = ref.watch(datFormAdminCrudPermissionProvider);
+    return permissions.when(
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (_, _) => admin
+          ? const Scaffold(
+              body: Center(child: Text('No se pudieron validar los permisos.')),
+            )
+          : _buildPage(
+              context,
+              ref,
+              canRead: true,
+              canCreate: false,
+              canUpdate: false,
+              canDelete: false,
+            ),
+      data: (p) {
+        // Los enlaces anteriores usan la misma administración cuando hay lectura.
+        final useAdmin = admin || p.canRead;
+        return _buildPage(
+          context,
+          ref,
+          useAdmin: useAdmin,
+          canRead: !admin || p.canRead,
+          canCreate: p.canCreate,
+          canUpdate: useAdmin && p.canUpdate,
+          canDelete: useAdmin && p.canDelete,
+        );
+      },
+    );
+  }
+
+  Widget _buildPage(
+    BuildContext context,
+    WidgetRef ref, {
+    bool useAdmin = false,
+    required bool canRead,
+    required bool canCreate,
+    required bool canUpdate,
+    required bool canDelete,
+  }) {
+    final datFormsAsync = canRead
+        ? ref.watch(useAdmin ? adminDatFormListProvider : datFormListProvider)
+        : null;
+    const baseRoute = '/masterdata/dat-form-admin';
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Formas de pago (DAT_FORM)'),
         actions: [
           IconButton(
-            onPressed: () => ref.invalidate(datFormListProvider),
+            onPressed: canRead
+                ? () => ref.invalidate(
+                    useAdmin ? adminDatFormListProvider : datFormListProvider,
+                  )
+                : null,
             icon: const Icon(Icons.refresh),
             tooltip: 'Refrescar',
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => context.go('/masterdata/dat-form/new'),
-        child: const Icon(Icons.add),
-      ),
-      body: datFormsAsync.when(
-        data: (items) => _DatFormList(items: items, ref: ref),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        loading: () => const Center(child: CircularProgressIndicator()),
-      ),
+      floatingActionButton: canCreate
+          ? FloatingActionButton(
+              onPressed: () => context.go('$baseRoute/new'),
+              child: const Icon(Icons.add),
+            )
+          : null,
+      body: !canRead
+          ? const Center(
+              child: Text('No tienes permiso de lectura para formas de pago.'),
+            )
+          : datFormsAsync!.when(
+              data: (items) => _DatFormList(
+                items: items,
+                ref: ref,
+                admin: useAdmin,
+                canUpdate: canUpdate,
+                canDelete: canDelete,
+              ),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              loading: () => const Center(child: CircularProgressIndicator()),
+            ),
     );
   }
 }
 
 class _DatFormList extends StatefulWidget {
-  const _DatFormList({required this.items, required this.ref});
+  const _DatFormList({
+    required this.items,
+    required this.ref,
+    required this.admin,
+    required this.canUpdate,
+    required this.canDelete,
+  });
 
   final List<DatFormModel> items;
   final WidgetRef ref;
+  final bool admin, canUpdate, canDelete;
 
   @override
   State<_DatFormList> createState() => _DatFormListState();
@@ -59,8 +127,12 @@ class _DatFormListState extends State<_DatFormList> {
   }
 
   Future<void> _refresh() async {
-    widget.ref.invalidate(datFormListProvider);
-    await widget.ref.read(datFormListProvider.future);
+    widget.ref.invalidate(
+      widget.admin ? adminDatFormListProvider : datFormListProvider,
+    );
+    await widget.ref.read(
+      (widget.admin ? adminDatFormListProvider : datFormListProvider).future,
+    );
   }
 
   @override
@@ -111,6 +183,9 @@ class _DatFormListState extends State<_DatFormList> {
                 item: item,
                 ref: widget.ref,
                 updating: _updatingIds.contains(item.idform),
+                admin: widget.admin,
+                canUpdate: widget.canUpdate,
+                canDelete: widget.canDelete,
                 onToggleEstado: _toggleEstado,
               ),
             ),
@@ -124,10 +199,24 @@ class _DatFormListState extends State<_DatFormList> {
     setState(() => _updatingIds.add(item.idform));
 
     try {
-      await widget.ref
-          .read(datFormApiProvider)
-          .updateDatFormEstado(item.idform, nextValue);
-      widget.ref.invalidate(datFormListProvider);
+      if (widget.admin) {
+        final permissions = await widget.ref.read(
+          datFormAdminCrudPermissionProvider.future,
+        );
+        if (!permissions.canUpdate) {
+          throw StateError('Sin permiso de actualización');
+        }
+        await widget.ref
+            .read(datFormApiProvider)
+            .updateAdminDatFormEstado(item.idform, nextValue);
+      } else {
+        await widget.ref
+            .read(datFormApiProvider)
+            .updateDatFormEstado(item.idform, nextValue);
+      }
+      widget.ref.invalidate(
+        widget.admin ? adminDatFormListProvider : datFormListProvider,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -220,11 +309,15 @@ class _DatFormTile extends StatelessWidget {
     required this.ref,
     required this.updating,
     required this.onToggleEstado,
+    required this.admin,
+    required this.canUpdate,
+    required this.canDelete,
   });
 
   final DatFormModel item;
   final WidgetRef ref;
   final bool updating;
+  final bool admin, canUpdate, canDelete;
   final Future<void> Function(DatFormModel item, bool nextValue) onToggleEstado;
 
   @override
@@ -248,20 +341,23 @@ class _DatFormTile extends StatelessWidget {
           children: [
             Switch(
               value: item.estado,
-              onChanged: updating
+              onChanged: updating || !canUpdate
                   ? null
                   : (value) => onToggleEstado(item, value),
             ),
             IconButton(
               icon: const Icon(Icons.edit),
               tooltip: 'Editar',
-              onPressed: () =>
-                  context.go('/masterdata/dat-form/${item.idform}'),
+              onPressed: canUpdate
+                  ? () => context.go(
+                      '${admin ? '/masterdata/dat-form-admin' : '/masterdata/dat-form'}/${item.idform}',
+                    )
+                  : null,
             ),
             IconButton(
               icon: const Icon(Icons.delete),
               tooltip: 'Eliminar',
-              onPressed: () => _confirmDelete(context),
+              onPressed: canDelete ? () => _confirmDelete(context) : null,
             ),
           ],
         ),
@@ -292,8 +388,18 @@ class _DatFormTile extends StatelessWidget {
     if (!context.mounted) return;
 
     try {
-      await ref.read(datFormApiProvider).deleteDatForm(item.idform);
-      ref.invalidate(datFormListProvider);
+      if (admin) {
+        final permissions = await ref.read(
+          datFormAdminCrudPermissionProvider.future,
+        );
+        if (!permissions.canDelete) {
+          throw StateError('Sin permiso de eliminación');
+        }
+        await ref.read(datFormApiProvider).deleteAdminDatForm(item.idform);
+      } else {
+        await ref.read(datFormApiProvider).deleteDatForm(item.idform);
+      }
+      ref.invalidate(admin ? adminDatFormListProvider : datFormListProvider);
       if (!context.mounted) return;
       ScaffoldMessenger.of(
         context,

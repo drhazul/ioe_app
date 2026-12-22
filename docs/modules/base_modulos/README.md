@@ -6,7 +6,7 @@ Enlaces relacionados:
 - README principal del frontend: `README.md`
 - AGENTS principal del frontend: `AGENTS.md`
 - AGENTS de este módulo: `docs/modules/base_modulos/AGENTS.md`
-- Otros módulos útiles: `docs/modules/core_seguridad/README.md`, `docs/modules/punto_venta/README.md`, `docs/modules/ordenes_trabajo/README.md`, `docs/modules/reloj_checador/README.md`
+- Otros módulos útiles: `docs/modules/core_seguridad/README.md`, `docs/modules/punto_venta/README.md`, `docs/modules/ordenes_trabajo/README.md`
 
 ## Modulos, endpoints y datos (app -> api -> tablas)
 - Home:
@@ -15,6 +15,7 @@ Enlaces relacionados:
 - Auth:
 - `POST /auth/login`, `POST /auth/refresh`.
 - Primer acceso (2026-03): cuando el JWT trae `mustChangePassword=true`, la app redirige a `/auth/change-password` y bloquea navegación hasta completar `POST /auth/change-password`.
+- Cambio de contraseña (2026-12-13): contrato Flutter no cambia; API redacta `currentPassword/newPassword` en la metadata global de auditoría. Prueba unitaria y build pasaron; DB no verificada.
 - tablas: `USUARIO`, `USUARIO_TOKEN`.
 - Maestros:
 - `/roles` -> `ROL` (`IDROL`, `CODIGO`, `NOMBRE`, `ACTIVO`).
@@ -25,6 +26,7 @@ Enlaces relacionados:
 - UI maestros usuarios (2026-03): en alta se genera contraseña temporal aleatoria de 6 dígitos, con botón para regenerar y mostrar/ocultar contraseña.
 - UI maestros usuarios (2026-03): el formulario permite controlar `FORZAR_CAMBIO_PASS` para exigir cambio de contraseña en el próximo acceso.
 - UI maestros usuarios (2026-03): el listado soporta visualización agrupada por sucursal o departamento y filtros por ambas dimensiones.
+- Usuarios CAJAS (2026-12-13): la API conserva sincronización con `PV_OPV`; alta/edición ya no crea comandos biométricos desde formulario de usuarios.
 - `/datmodulos` -> `MOD_FRONT` (`CODIGO`, `NOMBRE`, `DEPTO`, `ACTIVO`).
 - Datos Maestros / Módulos Front (2026-05-04): se quitó la entrada `Módulos` en `/#/masterdata`; el CRUD de `MOD_FRONT` se consume desde `/#/masterdata/access/mod-front` para evitar doble mantenimiento de pantallas.
 - Datos Maestros / Enrolamiento Front por usuario (2026-05-04): nuevo menú `/#/masterdata/access/enrolamiento-front-usr`; la carga de Home prioriza `USR_GRUPMOD_FRONT` por usuario y hace fallback a `ROL_GRUPMOD_FRONT`.
@@ -113,3 +115,5 @@ Enlaces relacionados:
 - `/ord-flujo-vis` -> `DAT_JAO_ORD_FLUJO_VIS` (CRUD de visualización por ROLL en ORD, filtros por `ROLL`/`ESTSEGU`, combos `ROL`/`DAT_EST_ORD`, `MODULO` bloqueado y `ORDEN` automático).
 - `/jrqdepa|jrqsubd|jrqclas|jrqscla|jrqscla2|jrqguia` ->
   `JRQ_DEPA`, `JRQ_SUBD`, `JRQ_CLAS`, `JRQ_SCLA`, `JRQ_SCLA2`, `JRQ_GUIA`.
+- El editor `/catalogo/jerarquias`, disponible desde DAT_ART con R `DAT_JAA_CAT`/`jrq`, muestra seis paneles filtrables y paginados. Exportación/plantilla incluyen seis hojas; preview y aplicar usan una hoja a la vez. C/U se autorizan por fila en API. Sin D ni edición manual.
+- Los catálogos son globales y carecen de `SUC`; no aplicar filtros de `USR_MOD_SUC`.

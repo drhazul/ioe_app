@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 
 import 'mb52_models.dart';
 
@@ -6,6 +7,16 @@ class Mb52Api {
   Mb52Api(this.dio);
 
   final Dio dio;
+
+  Future<List<SucursalModel>> getSucursales() async {
+    final res = await dio.get('/dat-mb52/sucursales');
+    if (res.data is List) {
+      return (res.data as List<dynamic>)
+          .map((e) => SucursalModel.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+    return [];
+  }
 
   Future<List<DatMb52ResumenModel>> fetchResumen(Mb52Filtros filtros) async {
     final payload = filtros.toApiJson();
@@ -29,7 +40,7 @@ class Mb52Api {
   }
 
   Future<List<DatAlmacenModel>> getAlmacenes() async {
-    final res = await dio.get('/dat-almacen');
+    final res = await dio.get('/dat-almacen/consulta/DAT_JAA_MB52');
     if (res.data is List) {
       return (res.data as List<dynamic>)
           .map((e) => DatAlmacenModel.fromJson(Map<String, dynamic>.from(e as Map)))

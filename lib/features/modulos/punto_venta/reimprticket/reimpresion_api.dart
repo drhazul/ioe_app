@@ -1,3 +1,4 @@
+import '../../operador_caja.dart';
 import 'package:dio/dio.dart';
 
 import '../../pagos_servicios/ps_models.dart';
@@ -11,6 +12,12 @@ class ReimpresionApi {
   ReimpresionApi(this.dio);
 
   final Dio dio;
+
+  Future<List<OperadorCaja>> fetchOperadores() async {
+    final res = await dio.get('/pvctrfolasvr/reimpresion/operadores');
+    final items = _toMap(res.data)['items'] as List;
+    return items.map((row) => OperadorCaja.fromJson(_toMap(row))).toList();
+  }
 
   Future<List<RifaCupon>> fetchCuponesRifa(String idfol, String token) async {
     final res = await dio.get(

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 
 import 'caja_general_models.dart';
 
@@ -6,6 +7,42 @@ class CajaGeneralApi {
   CajaGeneralApi(this.dio);
 
   final Dio dio;
+
+  Future<List<OperadorCaja>> fetchOperadores() async {
+    final res = await dio.get('/caja-general/operadores');
+    final items = _toMap(res.data)['items'] as List;
+    return items.map((row) => OperadorCaja.fromJson(_toMap(row))).toList();
+  }
+
+  Future<List<SucursalModel>> fetchSucursalesAutorizadas() async {
+    final res = await dio.get('/caja-general/sucursales');
+    final data = _toMap(res.data);
+    final items = data['items'];
+    if (items is! List) return const [];
+
+    final byCode = <String, SucursalModel>{};
+    for (final row in items.whereType<Map>()) {
+      final sucursal = SucursalModel.fromJson(Map<String, dynamic>.from(row));
+      final code = sucursal.suc.trim().toUpperCase();
+      if (code.isEmpty || code == '000') continue;
+      byCode.putIfAbsent(
+        code,
+        () => SucursalModel(
+          suc: code,
+          desc: sucursal.desc,
+          encar: sucursal.encar,
+          zona: sucursal.zona,
+          rfc: sucursal.rfc,
+          direccion: sucursal.direccion,
+          contacto: sucursal.contacto,
+          ivaIntegrado: sucursal.ivaIntegrado,
+        ),
+      );
+    }
+    final result = byCode.values.toList(growable: false)
+      ..sort((a, b) => a.suc.compareTo(b.suc));
+    return result;
+  }
 
   Future<CajaGeneralOpvResumen> fetchResumenOpv({
     required String suc,
@@ -62,7 +99,10 @@ class CajaGeneralApi {
     if (itemsRaw is! List) return const [];
     return itemsRaw
         .whereType<Map>()
-        .map((row) => CajaGeneralPendiente.fromJson(Map<String, dynamic>.from(row)))
+        .map(
+          (row) =>
+              CajaGeneralPendiente.fromJson(Map<String, dynamic>.from(row)),
+        )
         .toList(growable: false);
   }
 
@@ -184,10 +224,7 @@ class CajaGeneralApi {
   }) async {
     final res = await dio.get(
       '/caja-general/global/excel',
-      queryParameters: {
-        'suc': suc.trim(),
-        'fcn': _formatSqlDate(fecha),
-      },
+      queryParameters: {'suc': suc.trim(), 'fcn': _formatSqlDate(fecha)},
     );
     return _toMap(res.data);
   }
@@ -214,7 +251,10 @@ class CajaGeneralApi {
     if (itemsRaw is! List) return const [];
     return itemsRaw
         .whereType<Map>()
-        .map((row) => CajaGeneralFormaDetalle.fromJson(Map<String, dynamic>.from(row)))
+        .map(
+          (row) =>
+              CajaGeneralFormaDetalle.fromJson(Map<String, dynamic>.from(row)),
+        )
         .toList(growable: false);
   }
 
@@ -235,10 +275,7 @@ class CajaGeneralApi {
 }
 
 class CerrarEntregaFormaInput {
-  const CerrarEntregaFormaInput({
-    required this.form,
-    required this.impe,
-  });
+  const CerrarEntregaFormaInput({required this.form, required this.impe});
 
   final String form;
   final double impe;

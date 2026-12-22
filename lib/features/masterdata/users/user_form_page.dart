@@ -43,6 +43,7 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
   String? _correoSuffix;
   String? _suc;
   String? _lastCajaSuggestion;
+  String _manualUsername = '';
   bool _forzarCambioPass = true;
 
   @override
@@ -67,7 +68,9 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
       return;
     }
 
-    final user = await ref.read(usersApiProvider).fetchUser(widget.userId!);
+    if (!mounted) return;
+    final user = await ref.read(userProvider(widget.userId!).future);
+    if (!mounted) return;
     _usernameCtrl.text = user.username;
     _nombreCtrl.text = user.nombre ?? '';
     _apellidosCtrl.text = user.apellidos ?? '';
@@ -100,6 +103,10 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
   }
 
   Future<void> _submit() async {
+    if (!await ref.read(usersAdminCapabilityProvider.future)) return;
+    final permission = await ref.read(usersCrudPermissionProvider.future);
+    if (widget.userId == null ? !permission.canCreate : !permission.canUpdate) return;
+    if (!mounted) return;
     if (!_formKey.currentState!.validate()) return;
     if (_empresaId == null || (_correoSuffix ?? '').isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -158,7 +165,7 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
           context,
         ).showSnackBar(const SnackBar(content: Text('Usuario actualizado')));
       }
-      ref.invalidate(usersListProvider);
+      ref.invalidate(administrativeUsersListProvider);
       if (mounted) context.pop();
     } catch (e) {
       if (mounted) {
@@ -219,13 +226,17 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
 
   Future<void> _applyCajaSuggestionIfNeeded() async {
     if (widget.userId != null || _loadingCajaSuggestion) return;
+    if (ref.read(usersCrudPermissionProvider).valueOrNull?.canRead != true) return;
     final current = _usernameCtrl.text.trim();
     if (current.isNotEmpty && current != _lastCajaSuggestion) return;
 
     setState(() => _loadingCajaSuggestion = true);
     try {
       final next = await ref.read(usersApiProvider).fetchNextCajaUsername();
-      if (!mounted || next.isEmpty) return;
+      if (!mounted || next.isEmpty ||
+          !_isCajaDepto(_deptoId, ref.read(deptosListProvider).valueOrNull ?? const [])) {
+        return;
+      }
       final now = _usernameCtrl.text.trim();
       if (now.isEmpty || now == _lastCajaSuggestion) {
         setState(() {
@@ -245,12 +256,19 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(usersCrudPermissionProvider).valueOrNull;
+    final canSave = ref.watch(usersAdminCapabilityProvider).valueOrNull == true &&
+        (widget.userId == null ? permission?.canCreate == true : permission?.canUpdate == true);
     final rolesAsync = ref.watch(rolesListProvider);
     final deptosAsync = ref.watch(deptosListProvider);
     final sucursalesAsync = ref.watch(sucursalesListProvider);
     final empresasAsync = ref.watch(empresasListProvider);
     final deptosForCaja = deptosAsync.asData?.value ?? const <DeptoModel>[];
     final isCajaSelected = _isCajaDepto(_deptoId, deptosForCaja);
+    final missingCajaRead = isCajaSelected &&
+        widget.userId == null &&
+        permission?.canRead != true &&
+        _usernameCtrl.text.trim().isEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -331,6 +349,15 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
                             ? null
                             : (value) {
                                 setState(() {
+                                  if (widget.userId == null &&
+                                      _isCajaDepto(value, deptos) != _isCajaDepto(_deptoId, deptos)) {
+                                    if (_isCajaDepto(value, deptos)) {
+                                      _manualUsername = _usernameCtrl.text;
+                                      _usernameCtrl.clear();
+                                    } else {
+                                      _usernameCtrl.text = _manualUsername;
+                                    }
+                                  }
                                   _deptoId = value;
                                   final filtered = _filterRoles(roles);
                                   if (!filtered.any((r) => r.id == _roleId)) {
@@ -432,7 +459,9 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
                     controller: _usernameCtrl,
                     decoration: InputDecoration(
                       labelText: 'Usuario',
-                      helperText: isCajaSelected
+                      helperText: missingCajaRead
+                          ? 'Se requiere lectura de Usuarios para obtener el consecutivo de caja'
+                          : isCajaSelected
                           ? 'Bloqueado por consecutivo PV_OPV para CAJAS'
                           : 'Captura manual disponible',
                       suffixIcon: isCajaSelected
@@ -450,7 +479,8 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
                                 : IconButton(
                                     tooltip: 'Usar consecutivo PV_OPV',
                                     icon: const Icon(Icons.pin_outlined),
-                                    onPressed: _saving || widget.userId != null
+                                    onPressed: _saving || widget.userId != null ||
+                                            permission?.canRead != true
                                         ? null
                                         : _applyCajaSuggestionIfNeeded,
                                   ))
@@ -581,7 +611,7 @@ class _UserFormPageState extends ConsumerState<UserFormPage> {
                             )
                           : const Icon(Icons.save),
                       label: Text(_saving ? 'Guardando...' : 'Guardar'),
-                      onPressed: _saving ? null : _submit,
+                      onPressed: _saving || !canSave || missingCajaRead ? null : _submit,
                     ),
                   ),
                 ],

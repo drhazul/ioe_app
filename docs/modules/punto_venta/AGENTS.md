@@ -1,8 +1,15 @@
 # Punto de venta (AGENTS front)
 
+Retiro parcial usa PV_CAJAS → retiros. Consulta y catálogo requieren R, alta R+C, edición de detalles, efectivo, cancelación y finalización R+U, quitar detalle R+D. La API valida la sede del operador frente al alcance efectivo y conserva OPV en los procedimientos. DAT_RET_CTR_SVR no almacena SUC, por lo que no certifica la sede histórica del retiro. Las 15 rutas de tablas datretctrsvr, datretdetsvr y datretdetefecsvr exigen ACCESO_TOTAL explícito. El mapa fuente tiene 16 Backends; el snapshot DEV Ola259 confirma R/C/U/D para esos 16 en los grupos 2003, 4003 y 6003. Se conservan restricciones operativas y consulta contextual de artículos.
+
 > C01 retirado de master productivo el 2026-11-05; desarrollo preservado en feature/lealtad-c01-preservado-20261105. Fechas comerciales se presentan sin convertir zona del dispositivo.
 
 - C01: mantener resultado true/false separado de error; jamás presentar no participante por fallo. Reintentos usan GET por IDFOL existente, sin volver a `createCotizacionAuto`. No mostrar cuerpo remoto ni credenciales. Panel FCN usa `formatCotizacionDate` (`toLocal`), como pago, para evitar mostrar día UTC siguiente.
+
+## Pago de Servicios: acciones CRUD y dependencias
+- Panel, detalle y pago resuelven `PV_CAJAS`/`pagos-servicios` vía `psCrudProvider`; sin R no abren ni cargan datos, C habilita folio nuevo y U las operaciones del borrador/flujo. Mantener también controles de estado del folio y sucursal de API.
+- Quitar línea persistida del ticket exige R+D en API y Flutter; la UI reconsulta permisos tras confirmar. El flujo conserva estado abierto y validación de sucursal del servidor. Borrar forma persistida también usa D en API.
+- Reimpresión usa endpoints de Pago de Servicios para alcance y resumen; conserva R sobre `PV_CAJAS`/`pagos-servicios` o se desacopla con un contrato de lectura revisado. No omitir comprobación en UI ni depender solo de visibilidad de menú.
 
 ## Fecha de proceso de folios y operaciones (2026-10-15)
 - La UI muestra los folios CP/CA/VF y timestamps de cierre/devolución que genera la API usando hora local de México.
@@ -34,10 +41,11 @@ Enlaces relacionados:
 - `home_page.dart` enruta `PV_PROMO_GES` a promociones.
 - alcance funcional inicial:
 - CRUD de promociones, criterios y beneficios contra API `/promociones`.
+- Estado Ola99 (2026-12-19): antes de abrir providers, `PromocionesPage` consulta `effectiveFrontCrudPermissionProvider` con el par `PV_PROMO_GES`/`promociones`. R habilita consultas; C crear; U edición/orden; D inactivar. Configuración upsert exige C+U. El borrado físico también requiere `AuthState.isAdmin`; la API sigue siendo autoridad final.
 - filtros en listado: estado, sucursal (DAT_SUC), tipo promoción (T_PROM) y búsqueda libre.
 - compatibilidad backend (2026-05-26):
 - para guardar configuración (`PUT /promociones/:idProm/configuracion`), backend acepta JWT legacy (`idusuario/userid`) y también resuelve `IDUSUARIO` por `username` si falta `sub/idUsuario`.
-- además reconoce admin por `roleId/IDROL/idRol` con default `0,1` (usuario de acceso total).
+- el CRUD y el acceso total ya no se infieren de `roleId`, `IDROL` ni nombre de usuario: el backend consulta grupos Front explícitos y sucursales `USR_MOD_SUC`; no duplicar esa decisión en el cliente.
 - frontend mantiene el mismo contrato; si hay sesión vieja en navegador, puede requerir relogin para renovar token.
 - UX/validación (2026-05-26):
 - formularios del módulo agregan mensajes y señalización para campos obligatorios (`Descripción`, `FCN_INI`, `FCN_TER`, `T_BENEFICIO`, `PRC_DESC/IMP_DESC/PRECIO_GRATIS` según beneficio, `Clave`/`Descripción` de tipo-beneficio).
@@ -89,8 +97,9 @@ Enlaces relacionados:
 - `POST /pv/cotizaciones/:idfol/cierre/preview`
 - `GET /pv/cotizaciones/:idfol/cierre/print-preview`
 - `POST /pv/cotizaciones/:idfol/cierre`
-- `GET /dat-form` (formas activas para dropdown de pago; `includeInactive=true` opcional)
-- `GET /dat-form/:idform`, `POST /dat-form`, `PATCH /dat-form/:idform`, `DELETE /dat-form/:idform` (CRUD maestro DAT_FORM)
+- PS y cotizaciones cargan formas desde `GET /dat-form/consulta/PV_CAJAS`; la API exige R efectivo de `PV_CAJAS`.
+- PS y cotizaciones usan `GET /dat-form/consulta/PV_CAJAS` para el catálogo contextual con R.
+- Los GET legacy `/dat-form` y `/dat-form/:idform` se conservan para compatibilidad/lectura histórica. El CRUD maestro usa `/dat-form/admin*`; tanto esas rutas como escrituras legacy exigen Admin o ACCESO_TOTAL y la bandera CRUD correspondiente de `ADMIN_DAT_FORM/dat-form`.
 - `GET /pv/refdetalle?idfol=:idfol&tipo=:tipo`
 - `POST /pv/refdetalle/crear`
 - `POST /pv/refdetalle/asignar`
@@ -143,7 +152,7 @@ Enlaces relacionados:
 - Al cerrar en backend, `PV_CTR_FOL_FORM`/`PV_CTR_FOL_FORM_SVR` guarda `IMPD` por forma aplicada (`IMPP-IMPC`; en no-efectivo coincide con `IMPP`), con `IMPA` en `0` para este flujo, y actualiza `PV_CTR_ORDS.ESTATUS = 2`.
 - Para ORDs creadas desde cotizacion, `PV_CTR_ORDS.CLIEN` se maneja como `FLOAT` para soportar IDs grandes; requiere script `ioe-api/sql/PV_CTR_ORDS_CLIEN_float.sql`.
 - Reglas UI de formas (actualizacion):
-- El dropdown de formas de pago en el modal se alimenta desde `DAT_FORM` via `GET /dat-form` (ya no lista fija hardcodeada).
+- El dropdown de formas de pago en el modal se alimenta desde `DAT_FORM` vía `GET /dat-form/consulta/PV_CAJAS`, con R efectiva (ya no lista fija hardcodeada).
 - Con `tipotran=CA`, el selector de formas en el modal permite `EFECTIVO` y `CREDITO`.
 - `CREDITO` y `DEUDOR` no se pueden combinar con otras formas de pago en el mismo cierre.
 - `TARJETA CREDITO` usa `DAT_FORM.ASPEL=4`; en VF con factura se trata como forma no efectivo, requiere referencia y termina en `FormaPagoSAT='04'`.

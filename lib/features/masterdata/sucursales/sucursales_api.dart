@@ -3,37 +3,6 @@ import 'package:ioe_app/core/storage.dart';
 
 import 'sucursales_models.dart';
 
-class UsbImportEventPayload {
-  final int idUsuario;
-  final String tipo;
-  final String fechaIso;
-  final String? suc;
-  final String? deviceId;
-  final String? authMethod;
-
-  const UsbImportEventPayload({
-    required this.idUsuario,
-    required this.tipo,
-    required this.fechaIso,
-    this.suc,
-    this.deviceId,
-    this.authMethod,
-  });
-
-  Map<String, dynamic> toJson() {
-    return {
-      'idUsuario': idUsuario,
-      'tipo': tipo,
-      'fecha': fechaIso,
-      if (suc != null && suc!.trim().isNotEmpty) 'suc': suc!.trim(),
-      if (deviceId != null && deviceId!.trim().isNotEmpty)
-        'deviceId': deviceId!.trim(),
-      if (authMethod != null && authMethod!.trim().isNotEmpty)
-        'authMethod': authMethod!.trim(),
-    };
-  }
-}
-
 class SucursalesApi {
   final Dio dio;
   final Storage storage;
@@ -43,13 +12,35 @@ class SucursalesApi {
     String? suc,
     String? desc,
   }) async {
+    return _fetchSucursales('/dat-suc', suc: suc, desc: desc);
+  }
+
+  Future<List<SucursalModel>> fetchSucursalesForFront(
+    String frontCode, {
+    String? suc,
+    String? desc,
+  }) async {
+    final code = frontCode.trim();
+    if (code.isEmpty) throw ArgumentError.value(frontCode, 'frontCode');
+    return _fetchSucursales(
+      '/dat-suc/consulta/${Uri.encodeComponent(code)}',
+      suc: suc,
+      desc: desc,
+    );
+  }
+
+  Future<List<SucursalModel>> _fetchSucursales(
+    String path, {
+    String? suc,
+    String? desc,
+  }) async {
     final query = <String, dynamic>{};
     if (suc != null && suc.isNotEmpty) query['suc'] = suc;
     if (desc != null && desc.isNotEmpty) query['desc'] = desc;
 
     final token = await storage.getAccessToken();
     final res = await dio.get(
-      '/dat-suc',
+      path,
       queryParameters: query.isEmpty ? null : query,
       options: token == null || token.isEmpty
           ? null
@@ -131,7 +122,7 @@ class SucursalesApi {
   Future<List<SucursalGestionModel>> fetchGestionSucursales() async {
     final token = await storage.getAccessToken();
     final res = await dio.get(
-      '/sucursales',
+      '/sucursales/administracion/lista',
       options: token == null || token.isEmpty
           ? null
           : Options(headers: {'Authorization': 'Bearer $token'}),
@@ -190,112 +181,6 @@ class SucursalesApi {
     return SucursalGestionModel.fromJson(
       Map<String, dynamic>.from(res.data as Map),
     );
-  }
-
-  Future<Map<String, dynamic>> importUsbEventos({
-    required List<UsbImportEventPayload> events,
-    String? suc,
-  }) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.post(
-      '/sucursales/import-usb',
-      data: {
-        'events': events.map((e) => e.toJson()).toList(),
-        if (suc != null && suc.trim().isNotEmpty) 'suc': suc.trim(),
-      },
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-    return Map<String, dynamic>.from(res.data as Map);
-  }
-
-  Future<Map<String, dynamic>> cleanupComandos({
-    String? suc,
-    int olderThanMinutes = 30,
-  }) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.post(
-      '/sucursales/comandos/cleanup',
-      data: {
-        if (suc != null && suc.trim().isNotEmpty) 'suc': suc.trim(),
-        'olderThanMinutes': olderThanMinutes,
-      },
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-    return Map<String, dynamic>.from(res.data as Map);
-  }
-
-  Future<Map<String, dynamic>> getSucursalToken(String codigo) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.get(
-      '/sucursales/${Uri.encodeComponent(codigo)}/token',
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-    return Map<String, dynamic>.from(res.data as Map);
-  }
-
-  Future<SucursalConfigResponseModel> getSucursalConfig(String codigo) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.get(
-      '/sucursales/${Uri.encodeComponent(codigo)}/config',
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-    return SucursalConfigResponseModel.fromJson(
-      Map<String, dynamic>.from(res.data as Map),
-    );
-  }
-
-  Future<Map<String, dynamic>> sendSucursalCommand({
-    required String suc,
-    required String command,
-    String? deviceId,
-  }) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.post(
-      '/sucursales/comandos/accion',
-      data: {
-        'suc': suc.trim(),
-        'command': command.trim().toUpperCase(),
-        if (deviceId != null && deviceId.trim().isNotEmpty)
-          'device_id': deviceId.trim(),
-      },
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-    return Map<String, dynamic>.from(res.data as Map);
-  }
-
-  Future<List<SucursalCommandHistoryModel>> listSucursalCommands(
-    String codigo, {
-    int limit = 5,
-  }) async {
-    final token = await storage.getAccessToken();
-    final res = await dio.get(
-      '/sucursales/${Uri.encodeComponent(codigo)}/comandos',
-      queryParameters: {'limit': limit},
-      options: token == null || token.isEmpty
-          ? null
-          : Options(headers: {'Authorization': 'Bearer $token'}),
-    );
-
-    final map = Map<String, dynamic>.from(res.data as Map);
-    final rows = (map['rows'] as List?) ?? const [];
-    return rows
-        .whereType<Map>()
-        .map(
-          (e) => SucursalCommandHistoryModel.fromJson(
-            Map<String, dynamic>.from(e),
-          ),
-        )
-        .toList();
   }
 
   Map<String, dynamic> _sanitizeSucursalPayload(Map<String, dynamic> payload) {

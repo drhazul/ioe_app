@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -13,6 +14,8 @@ import 'package:ioe_app/core/api_error.dart';
 import 'package:ioe_app/core/excel_exporter.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'datart_models.dart';
 import 'datart_providers.dart';
 import 'ean13.dart';
@@ -106,6 +109,11 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
   bool _uploadingMassive = false;
   bool _uploadingAltaMasiva = false;
   String? _massiveLoteId;
+
+  static const _jrqPermissionQuery = EffectiveFrontCrudQuery(
+    frontCode: 'DAT_JAA_CAT',
+    backendCode: 'jrq',
+  );
 
   static const List<String> _exportHeaders = [
     'SUC',
@@ -449,7 +457,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
 
     try {
       final result = await ref
-          .read(datArtApiProvider)
+          .read(datArtCatalogApiProvider)
           .fetchArticulosPaged(
             suc: useLoteFilter ? null : selectedSuc,
             loteId: useLoteFilter ? loteId : null,
@@ -584,7 +592,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
 
     while (page <= totalPages) {
       final result = await ref
-          .read(datArtApiProvider)
+          .read(datArtCatalogApiProvider)
           .fetchArticulosPaged(
             suc: suc,
             art: art,
@@ -775,6 +783,8 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
   }
 
   Future<void> _openModificacionMasivaDialog() async {
+    final permission = ref.read(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    if (permission?.canRead != true || permission?.canUpdate != true) return;
     if (_uploadingMassive) return;
     setState(() => _uploadingMassive = true);
 
@@ -827,7 +837,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           if (needServerPreview) {
             try {
               final serverPreview = await ref
-                  .read(datArtApiProvider)
+                  .read(datArtCatalogApiProvider)
                   .previewAltaMasiva(bytes: bytes, filename: file.name);
               setDialogState(() {
                 preview = _AltaMasivaPreview(
@@ -877,7 +887,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           });
           try {
             final result = await ref
-                .read(datArtApiProvider)
+                .read(datArtCatalogApiProvider)
                 .uploadModificacionMasiva(
                   bytes: fileBytes!,
                   filename: fileName!,
@@ -1121,6 +1131,8 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
   }
 
   Future<void> _openAltaMasivaDialog() async {
+    final permission = ref.read(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    if (permission?.canRead != true || permission?.canCreate != true) return;
     if (_uploadingAltaMasiva) return;
     setState(() => _uploadingAltaMasiva = true);
 
@@ -1177,7 +1189,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           if (needServerPreview) {
             try {
               final serverPreview = await ref
-                  .read(datArtApiProvider)
+                  .read(datArtCatalogApiProvider)
                   .previewAltaMasiva(bytes: bytes, filename: file.name);
               setDialogState(() {
                 preview = _AltaMasivaPreview(
@@ -1212,12 +1224,12 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           });
 
           try {
-            final upload = await ref.read(datArtApiProvider).uploadAltaMasiva(
+            final upload = await ref.read(datArtCatalogApiProvider).uploadAltaMasiva(
                   bytes: fileBytes!,
                   filename: fileName!,
                 );
             final validation = await ref
-                .read(datArtApiProvider)
+                .read(datArtCatalogApiProvider)
                 .validateAltaMasiva(batchId: upload.batchId);
             setDialogState(() {
               uploadResult = upload;
@@ -1247,7 +1259,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           });
           try {
             final result = await ref
-                .read(datArtApiProvider)
+                .read(datArtCatalogApiProvider)
                 .commitAltaMasiva(batchId: batchId);
             setDialogState(() => commitResult = result);
             _showSnack(
@@ -1653,7 +1665,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
     });
     try {
       final full = await ref
-          .read(datArtApiProvider)
+          .read(datArtCatalogApiProvider)
           .fetchArticulo(item.suc, item.art, item.upc);
       if (!mounted) return;
       setState(() {
@@ -1750,7 +1762,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
       for (final item in uniqueItems.values) {
         try {
           final full = await ref
-              .read(datArtApiProvider)
+              .read(datArtCatalogApiProvider)
               .fetchArticulo(item.suc, item.art, item.upc);
           items.add(full);
         } catch (_) {
@@ -2117,12 +2129,18 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
 
   @override
   Widget build(BuildContext context) {
-    final sucAsync = ref.watch(sucursalesListProvider);
-    final depaAsync = ref.watch(jrqDepaListProvider);
-    final subdAsync = ref.watch(jrqSubdListProvider(_selectedDepa));
-    final clasAsync = ref.watch(jrqClasListProvider(_selectedSubd));
-    final sclaAsync = ref.watch(jrqSclaListProvider(_selectedClas));
-    final scla2Async = ref.watch(jrqScla2ListProvider(_selectedScla));
+    final sucAsync = ref.watch(sucursalesForFrontProvider('DAT_JAA_CAT'));
+    final jrqPermissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(_jrqPermissionQuery),
+    );
+    final datArtPermission = ref.watch(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    final canCreateArt = datArtPermission?.canRead == true && datArtPermission?.canCreate == true;
+    final canUpdateArt = datArtPermission?.canRead == true && datArtPermission?.canUpdate == true;
+    final depaAsync = ref.watch(jrqDepaListProvider('DAT_JAA_CAT'));
+    final subdAsync = ref.watch(jrqSubdListProvider(('DAT_JAA_CAT', _selectedDepa)));
+    final clasAsync = ref.watch(jrqClasListProvider(('DAT_JAA_CAT', _selectedSubd)));
+    final sclaAsync = ref.watch(jrqSclaListProvider(('DAT_JAA_CAT', _selectedClas)));
+    final scla2Async = ref.watch(jrqScla2ListProvider(('DAT_JAA_CAT', _selectedScla)));
     final baseTheme = Theme.of(context);
     final baseFontSize = baseTheme.textTheme.bodyMedium?.fontSize ?? 14;
     final fontFactor = DatArtUiConfig.fontSize / baseFontSize;
@@ -2144,11 +2162,17 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
         appBar: AppBar(
           title: const Text('Catálogo DAT_ART'),
           actions: [
+            if (jrqPermissionAsync.asData?.value.canRead == true)
+              IconButton(
+                onPressed: () => context.go('/catalogo/jerarquias'),
+                tooltip: 'Administrar jerarquías JRQ',
+                icon: const Icon(Icons.account_tree),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: TextButton.icon(
                 onPressed:
-                    _uploadingAltaMasiva ? null : _openAltaMasivaDialog,
+                    _uploadingAltaMasiva || !canCreateArt ? null : _openAltaMasivaDialog,
                 style: TextButton.styleFrom(
                   backgroundColor: const Color(0xFFB4D4FF),
                   foregroundColor: Colors.black87,
@@ -2166,7 +2190,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: TextButton.icon(
-                onPressed: _uploadingMassive
+                onPressed: _uploadingMassive || !canUpdateArt
                     ? null
                     : _openModificacionMasivaDialog,
                 style: TextButton.styleFrom(
@@ -2907,7 +2931,7 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
     if (item == null) return false;
 
     try {
-      final matches = await ref.read(datArtApiProvider).fetchArticulos(
+      final matches = await ref.read(datArtCatalogApiProvider).fetchArticulos(
             suc: item.suc,
             sucExact: true,
             upc: newUpc,
@@ -2931,6 +2955,8 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
   }
 
   Future<void> _save() async {
+    final permission = ref.read(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    if (permission?.canRead != true || permission?.canUpdate != true) return;
     final item = widget.item;
     if (item == null) return;
     final newUpc = _upcCtrl.text.trim().toUpperCase();
@@ -2985,7 +3011,7 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
 
     try {
       final updated = await ref
-          .read(datArtApiProvider)
+          .read(datArtCatalogApiProvider)
           .updateArticulo(item.suc, item.art, item.upc, payload);
       if (!mounted) return;
       _applyItem(updated);
@@ -3002,6 +3028,8 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final permission = ref.watch(effectiveFrontCrudPermissionProvider(datArtCrudQuery)).asData?.value;
+    final canUpdate = permission?.canRead == true && permission?.canUpdate == true;
     if (widget.loading) {
       return const Card(
         child: Padding(
@@ -3039,11 +3067,11 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
       );
     }
 
-    final depaAsync = ref.watch(jrqDepaListProvider);
-    final subdAsync = ref.watch(jrqSubdListProvider(_depa));
-    final clasAsync = ref.watch(jrqClasListProvider(_subd));
-    final sclaAsync = ref.watch(jrqSclaListProvider(_clas));
-    final scla2Async = ref.watch(jrqScla2ListProvider(_scla));
+    final depaAsync = ref.watch(jrqDepaListProvider('DAT_JAA_CAT'));
+    final subdAsync = ref.watch(jrqSubdListProvider(('DAT_JAA_CAT', _depa)));
+    final clasAsync = ref.watch(jrqClasListProvider(('DAT_JAA_CAT', _subd)));
+    final sclaAsync = ref.watch(jrqSclaListProvider(('DAT_JAA_CAT', _clas)));
+    final scla2Async = ref.watch(jrqScla2ListProvider(('DAT_JAA_CAT', _scla)));
 
     final content = Card(
       child: DefaultTabController(
@@ -3062,7 +3090,7 @@ class _DatArtDetailPanelState extends ConsumerState<_DatArtDetailPanel> {
                     ),
                   ),
                   ElevatedButton.icon(
-                    onPressed: _saving ? null : _save,
+                    onPressed: _saving || !canUpdate ? null : _save,
                     icon: _saving
                         ? const SizedBox(
                             height: 14,

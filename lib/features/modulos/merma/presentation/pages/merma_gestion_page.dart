@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
 import 'package:ioe_app/core/app_theme.dart';
 
-import '../../../../../core/auth/auth_controller.dart';
 import '../../domain/merma_models.dart';
 import '../../providers/merma_catalogs_provider.dart';
 import '../../providers/merma_provider.dart';
@@ -30,27 +29,35 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final roleName = ref.watch(mermaCurrentRoleNameProvider).valueOrNull ?? '';
-    final auth = ref.watch(authControllerProvider);
-    final roleId = auth.roleId ?? 0;
-    final username = (auth.username ?? '').trim().toUpperCase();
-    final isAdmin = _isAdminRole(
-      roleName: roleName,
-      roleId: roleId,
-      username: username,
-    );
-    final isInventarios = _isInventariosReviewer(roleName);
+    final contexto = ref.watch(mermaContextoProvider);
+    if (contexto.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (contexto.hasError || contexto.valueOrNull == null) {
+      return const Scaffold(
+        body: Center(child: Text('No se pudo cargar el acceso de merma')),
+      );
+    }
+    final roleName = contexto.valueOrNull!.roleName;
+    final isAdmin = contexto.valueOrNull!.isAdmin;
+    final isInventarios = contexto.valueOrNull!.isInventoryRole;
     final canGestionActions = isAdmin || isInventarios;
-    final isEncargadoSucursal = !isAdmin && _isEncargadoSucursalRole(roleName);
-    final isEncargadoMerma = !isAdmin && _isEncargadoMerma(roleName);
-    final canCreateNewFile = isAdmin || _isEncargadoSucursalRole(roleName);
-    final loggedSuc = _normalizeSuc(auth.suc);
-    final selectedFilterSuc = _normalizeSuc(_selectedSucursalFilter);
-    final effectiveSuc = isInventarios
-        ? selectedFilterSuc
-        : (selectedFilterSuc ?? loggedSuc);
-
-    final asyncSucursales = ref.watch(mermaSucursalesProvider);
+    final isEncargadoSucursal =
+        !isAdmin && !isInventarios && _isEncargadoSucursalRole(roleName);
+    final isEncargadoMerma =
+        !isAdmin && !isInventarios && _isEncargadoMerma(roleName);
+    final crud = ref.watch(mermaGestionCrudPermissionProvider).valueOrNull;
+    final canCreateNewFile = crud?.canRead == true && crud?.canCreate == true;
+    final asyncSucursales = ref.watch(mermaSucursalesProvider(null));
+    final sucursales = asyncSucursales.valueOrNull ?? const <String>[];
+    final effectiveSuc = _effectiveSucursalFilter(
+      isAdmin: isAdmin,
+      sucursales: sucursales,
+    );
+    final panelSelectedSuc =
+        effectiveSuc ??
+        (sucursales.length == 1 ? _normalizeSuc(sucursales.single) : null);
+    final showSucursalFilter = canGestionActions || sucursales.length > 1;
     final asyncCabeceras = ref.watch(
       mermaGestionCabecerasProvider(effectiveSuc),
     );
@@ -74,16 +81,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
       ),
       body: asyncCabeceras.when(
         data: (cabeceras) {
-          final roleFilteredCabeceras = _filterCabecerasByRole(
-            cabeceras,
-            roleName,
-          );
           final visibleCabeceras = _applyFiltersForRole(
-            cabeceras: roleFilteredCabeceras,
+            cabeceras: cabeceras,
             isEncargadoSucursal: isEncargadoSucursal,
             isInventarios: isInventarios,
           );
-          final sucursales = asyncSucursales.valueOrNull ?? const <String>[];
           _ensureSelection(visibleCabeceras);
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -97,12 +99,13 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
                         cabeceras: visibleCabeceras,
                         selectedDocmer: _selectedDocmer,
                         onSelect: _selectDoc,
-                        sucLabel: loggedSuc,
+                        sucLabel: effectiveSuc,
                         sucursales: sucursales,
-                        selectedSuc: selectedFilterSuc,
+                        selectedSuc: panelSelectedSuc,
                         onChangeSuc: _changeSucursalFilter,
-                        requireSucursalSelection: isInventarios,
-                        showSucursalFilter: canGestionActions,
+                        requireSucursalSelection:
+                            isInventarios && effectiveSuc == null,
+                        showSucursalFilter: showSucursalFilter,
                         showFechaCalendarFilter:
                             isEncargadoSucursal || isInventarios,
                         showFechaActionButtons: isEncargadoMerma,
@@ -128,12 +131,13 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
                       cabeceras: visibleCabeceras,
                       selectedDocmer: _selectedDocmer,
                       onSelect: _selectDoc,
-                      sucLabel: loggedSuc,
+                      sucLabel: effectiveSuc,
                       sucursales: sucursales,
-                      selectedSuc: selectedFilterSuc,
+                      selectedSuc: panelSelectedSuc,
                       onChangeSuc: _changeSucursalFilter,
-                      requireSucursalSelection: isInventarios,
-                      showSucursalFilter: canGestionActions,
+                      requireSucursalSelection:
+                          isInventarios && effectiveSuc == null,
+                      showSucursalFilter: showSucursalFilter,
                       showFechaCalendarFilter:
                           isEncargadoSucursal || isInventarios,
                       showFechaActionButtons: isEncargadoMerma,
@@ -160,16 +164,13 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
 
   Widget _buildDetailPanel() {
     final selected = _selectedDocmer;
-    final roleName = ref.watch(mermaCurrentRoleNameProvider).valueOrNull ?? '';
-    final auth = ref.watch(authControllerProvider);
-    final roleId = auth.roleId ?? 0;
-    final username = (auth.username ?? '').trim().toUpperCase();
-    final isAdmin = _isAdminRole(
-      roleName: roleName,
-      roleId: roleId,
-      username: username,
-    );
-    final canGestionActions = isAdmin || _isInventariosReviewer(roleName);
+    final contexto = ref.watch(mermaContextoProvider).valueOrNull;
+    if (contexto == null) return const SizedBox.shrink();
+    final roleName = contexto.roleName;
+    final crud = ref.watch(mermaGestionCrudPermissionProvider).valueOrNull;
+    final canUpdate = crud?.canUpdate == true;
+    final isAdmin = contexto.isAdmin;
+    final canGestionActions = isAdmin || contexto.isInventoryRole;
     if (selected == null || selected.trim().isEmpty) {
       return Center(
         child: Column(
@@ -212,7 +213,7 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
           const SizedBox(height: 10),
           MermaTotalsCard(narts: doc.narts, total: doc.total),
           const SizedBox(height: 10),
-          if (canGestionActions)
+          if (canGestionActions && canUpdate)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -247,8 +248,7 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
                 if (doc.idEstatus == 5 &&
                     _canPrintEtiquetaInGestion(
                       roleName: roleName,
-                      roleId: roleId,
-                      username: username,
+                      isAdmin: isAdmin,
                     ))
                   FilledButton.icon(
                     onPressed: () => _openEtiqueta(doc.docmer),
@@ -263,8 +263,7 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
                 if (doc.idEstatus == 5 &&
                     _canPrintEtiquetaInGestion(
                       roleName: roleName,
-                      roleId: roleId,
-                      username: username,
+                      isAdmin: isAdmin,
                     ))
                   FilledButton.icon(
                     onPressed: () => _openEtiqueta(doc.docmer),
@@ -394,40 +393,18 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
   }
 
   void _refreshAll() {
-    final roleName = ref.read(mermaCurrentRoleNameProvider).valueOrNull ?? '';
-    final isInventarios = _isInventariosReviewer(roleName);
-    final loggedSuc = _normalizeSuc(ref.read(authControllerProvider).suc);
-    final selectedFilterSuc = _normalizeSuc(_selectedSucursalFilter);
-    final effectiveSuc = isInventarios
-        ? selectedFilterSuc
-        : (selectedFilterSuc ?? loggedSuc);
-    ref.invalidate(mermaGestionCabecerasProvider(effectiveSuc));
     final selected = _selectedDocmer;
+    ref.invalidate(mermaContextoProvider);
+    ref.invalidate(mermaGestionCrudPermissionProvider);
+    ref.invalidate(mermaSucursalesProvider(null));
+    ref.invalidate(mermaGestionCabecerasProvider);
+    setState(() {
+      _selectedSucursalFilter = '';
+      _selectedDocmer = null;
+    });
     if (selected != null && selected.trim().isNotEmpty) {
       ref.invalidate(mermaDetalleProvider(selected));
     }
-  }
-
-  List<MermaGestionCabeceraModel> _filterCabecerasByRole(
-    List<MermaGestionCabeceraModel> cabeceras,
-    String roleName,
-  ) {
-    if (_isEncargadoMerma(roleName)) {
-      // Encargado de sucursal/merma no debe ver documentos pendientes.
-      // Mantener visibles abiertos/revisión/contabilizados como en gestión.
-      const allowed = {'ABIERTO', 'REVISAR', 'CONTABILIZADO'};
-      return cabeceras
-          .where((row) => allowed.contains(row.estats.trim().toUpperCase()))
-          .toList();
-    }
-    if (_isInventariosReviewer(roleName)) {
-      // Inventarios en gestión filtra solo documentos pendientes.
-      const allowed = {'PENDIENTE'};
-      return cabeceras
-          .where((row) => allowed.contains(row.estats.trim().toUpperCase()))
-          .toList();
-    }
-    return cabeceras;
   }
 
   List<MermaGestionCabeceraModel> _applyFechaFilter(
@@ -467,18 +444,6 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
             (role.contains('SUCURSAL') || role.contains('MERMA')));
   }
 
-  bool _isInventariosReviewer(String roleName) {
-    final role = roleName.trim().toUpperCase();
-    if (role.isEmpty) return false;
-    final isJefeInventarios =
-        role.contains('JEFE') &&
-        (role.contains('INVENTARIOS') || role.contains('INVENTARIO'));
-    final isAnalistaInventarios =
-        role.contains('ANALISTA') &&
-        (role.contains('INVENTARIOS') || role.contains('INVENTARIO'));
-    return isJefeInventarios || isAnalistaInventarios;
-  }
-
   bool _isEncargadoSucursalRole(String roleName) {
     final role = roleName.trim().toUpperCase();
     if (role.isEmpty) return false;
@@ -486,22 +451,23 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
   }
 
   Future<void> _create() async {
-    final auth = ref.read(authControllerProvider);
-    final roleName = ref.read(mermaCurrentRoleNameProvider).valueOrNull ?? '';
-    final roleId = auth.roleId ?? 0;
-    final username = (auth.username ?? '').trim().toUpperCase();
-    final isAdmin = _isAdminRole(
-      roleName: roleName,
-      roleId: roleId,
-      username: username,
-    );
-    final suc =
-        _normalizeSuc(isAdmin ? _selectedSucursalFilter : auth.suc) ??
-        _normalizeSuc(auth.suc);
+    final messenger = ScaffoldMessenger.of(context);
+    List<String> allowedSucursales;
+    try {
+      allowedSucursales = await ref.read(mermaSucursalesProvider(null).future);
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(_friendlyError(e))));
+      return;
+    }
+    if (!mounted) return;
+    final suc = _sucursalParaCrear(allowedSucursales);
     if (suc == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(
-          content: Text('Selecciona una sucursal antes de crear el documento.'),
+          content: Text(
+            'Selecciona una sucursal autorizada antes de crear el documento.',
+          ),
         ),
       );
       return;
@@ -529,8 +495,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
     if (confirm != true || !mounted) return;
 
     try {
-      final api = ref.read(mermaApiProvider);
-      final created = await api.createMerma(suc: suc);
+      final created = await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).createMerma(suc: suc),
+        canCreate: true,
+      );
       if (!mounted) return;
       setState(() => _selectedDocmer = created.docmer);
       _refreshAll();
@@ -545,30 +514,24 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
 
   bool _canPrintEtiquetaInGestion({
     required String roleName,
-    required int roleId,
-    required String username,
+    required bool isAdmin,
   }) {
-    if (roleId == 0 || roleId == 1 || username == 'ADMIN') {
+    if (isAdmin) {
       return true;
     }
     final role = roleName.trim().toUpperCase();
-    if (role.contains('ADMIN')) return true;
     if (role.contains('ENCARGADO') && role.contains('SUCURSAL')) return true;
     return false;
   }
 
-  bool _isAdminRole({
-    required String roleName,
-    required int roleId,
-    required String username,
-  }) {
-    if (roleId == 0 || roleId == 1 || username == 'ADMIN') return true;
-    return roleName.trim().toUpperCase().contains('ADMIN');
-  }
-
   Future<void> _openEtiqueta(String docmer) async {
     try {
-      final data = await ref.read(mermaApiProvider).etiqueta(docmer);
+      await requireMermaAccess(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+      );
+      final data = await ref
+          .read(mermaApiProvider)
+          .etiqueta(docmer, vista: 'gestion');
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -589,7 +552,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
     );
     if (obs == null) return;
     try {
-      await ref.read(mermaApiProvider).revisar(doc.docmer, obs);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).revisar(doc.docmer, obs),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
       _refreshAll();
     } catch (e) {
@@ -623,8 +590,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
     if (confirm != true) return;
 
     try {
-      final api = ref.read(mermaApiProvider);
-      await api.contabilizar(doc.docmer);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).contabilizar(doc.docmer),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
       _refreshAll();
     } catch (e) {
@@ -642,7 +612,11 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
     );
     if (obs == null) return;
     try {
-      await ref.read(mermaApiProvider).anular(doc.docmer, obs);
+      await runMermaCrudOperation(
+        ref.read(mermaGestionCrudPermissionProvider.future),
+        () => ref.read(mermaApiProvider).anular(doc.docmer, obs),
+        canUpdate: true,
+      );
       ref.invalidate(mermaDetalleProvider(doc.docmer));
       _refreshAll();
     } catch (e) {
@@ -668,6 +642,28 @@ class _MermaGestionPageState extends ConsumerState<MermaGestionPage> {
   String? _normalizeSuc(String? value) {
     final suc = (value ?? '').trim().toUpperCase();
     return suc.isEmpty ? null : suc;
+  }
+
+  String? _effectiveSucursalFilter({
+    required bool isAdmin,
+    required List<String> sucursales,
+  }) {
+    final selected = _normalizeSuc(_selectedSucursalFilter);
+    if (selected != null) {
+      final isAuthorized = sucursales.any(
+        (suc) => _normalizeSuc(suc) == selected,
+      );
+      return isAuthorized ? selected : null;
+    }
+    if (isAdmin || sucursales.length != 1) return null;
+    return _normalizeSuc(sucursales.single);
+  }
+
+  String? _sucursalParaCrear(List<String> sucursales) {
+    final allowed = sucursales.map(_normalizeSuc).whereType<String>().toSet();
+    final selected = _normalizeSuc(_selectedSucursalFilter);
+    if (selected != null && allowed.contains(selected)) return selected;
+    return allowed.length == 1 ? allowed.single : null;
   }
 }
 
@@ -753,6 +749,7 @@ class _CabecerasPanel extends StatelessWidget {
                           key: ValueKey(currentSuc),
                           initialValue: currentSuc.isEmpty ? '' : currentSuc,
                           isDense: true,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             isDense: true,
                             labelText: 'Sucursal',
@@ -761,7 +758,10 @@ class _CabecerasPanel extends StatelessWidget {
                           items: [
                             const DropdownMenuItem<String>(
                               value: '',
-                              child: Text('Seleccionar'),
+                              child: Text(
+                                'Seleccionar',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                             ...sucursales.map(
                               (suc) => DropdownMenuItem<String>(

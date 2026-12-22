@@ -71,6 +71,11 @@
 - La evidencia de articulo en `MermaAddItemDialog` se comprime a JPEG cuando es necesario y debe quedar en 500 KB o menos antes de enviarse como data URL.
 - Si una imagen sigue siendo demasiado pesada despues de comprimirla, la UI muestra un mensaje y evita enviar un payload que provoque `request entity too large`.
 
+## Merma — permisos CRUD por Front (2026-12-21)
+- Gestión, consulta, auditoría y búsqueda directa de artículos consultan permisos efectivos con pares exactos: `DAT_JAA_MERM/mermas`, `DAT_CONSU_MERMA/mermas`, `DAT_AUDIT_MERMA/mermas` y `DAT_JAA_MERM/datart`.
+- R protege lecturas; C alta de documentos/renglones; U edición y transiciones de estado; D eliminación de renglones y cancelación de documento vacío. La interfaz conserva reglas de rol, estatus y sucursal junto con CRUD; API sigue validando operaciones.
+- Catálogos compartidos de motivos, clasificaciones, estatus y áreas mantienen la autorización del API porque sus rutas no seleccionan un Front individual.
+
 ## Transferencias entre sucursales (2026-06-09)
 - Nueva feature `lib/features/modulos/transferencias` con gestion y detalle operativo.
 - Rutas registradas en `lib/core/router.dart`: `/modulos/transferencias` y `/modulos/transferencias/:doc`.
@@ -104,3 +109,12 @@
 ## Contrato horario CDMX (2026-11-04)
 
 Fechas comerciales usan adaptación compartida SQL/API/Flutter, sin falsa Z ni conversión por zona del dispositivo; auditoría conserva UTC. MB51 adapta FCND/FCNC y filtros de calendario; PS/conteos comparten contrato central de respuesta. Mantener separado alcance de reparación FCNC de 15 filas NC300007708 y despliegue preventivo pendiente. [Contrato y validación](../../../../ioe-api/docs/CONTRATO_FECHAS_CDMX.md).
+
+## CRUD y sucursales de Conteos (2026-12-18)
+
+El listado usa permiso R de `DAT_JAA_ALM`/`conteos`; formularios de control usan su pareja `datcontctrl`, y detalle usa `datdetsvr`. Carga requiere C; cambios y acciones, U; borrado, D. La UI oculta botones según estos permisos. Selector muestra UMS de `DAT_JAA_ALM`; Capturas tiene asignación independiente y la acción de resincronizar requiere U en Conteos más R en `DAT_CONT_CAPTURA`/`capturas`. Validación de permisos real la hace API.
+
+
+## Ola76 — Sugeridos y órdenes de compra
+
+Cálculo consulta DAT_JAA_SUG. Lista, artículos por proveedor, alta y documentos de compra consultan DAT_ORD_COMP. GET /sugeridos/catalogos/sucursales usa ordenes=1 para el selector de órdenes. La operación del servidor determina el alcance de los datos. Solo grupo Front 0 efectivo concede alcance general. Sin vínculos activos se conserva la sucursal propia válida distinta de 000. Las restricciones de jefatura siguen separadas.

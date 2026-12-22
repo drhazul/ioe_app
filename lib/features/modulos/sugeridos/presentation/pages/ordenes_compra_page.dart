@@ -35,10 +35,22 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(ordenesCompraCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ordenes de compra')),
+        body: const Center(
+          child: Text('No tienes permiso de consulta para Ordenes de compra.'),
+        ),
+      );
+    }
     final roleId = ref.watch(
       authControllerProvider.select((auth) => auth.roleId),
     );
-    final isInventoryChief = roleId == 2;
     final hidePartialStatus = roleId == 2 || roleId == 9005;
     final selectedStatus = hidePartialStatus && _estatus == 'PARCIAL'
         ? ''
@@ -55,7 +67,7 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
     final ordersAsync = _consulted
         ? ref.watch(sugeridosProvider(filters))
         : null;
-    final sucsAsync = ref.watch(sugeridosSucursalesProvider);
+    final sucsAsync = ref.watch(ordenesSucursalesProvider);
     final estatusAsync = ref.watch(sugeridosEstatusProvider);
     final proveedoresAsync = ref.watch(sugeridosProveedoresProvider);
 
@@ -63,11 +75,12 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
       appBar: AppBar(
         title: const Text('Ordenes de compra'),
         actions: [
-          IconButton(
-            tooltip: 'Nueva orden de compra',
-            onPressed: _openNuevaOrden,
-            icon: const Icon(Icons.add_circle_outline),
-          ),
+          if (permission!.canCreate)
+            IconButton(
+              tooltip: 'Nueva orden de compra',
+              onPressed: _openNuevaOrden,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
           IconButton(
             tooltip: 'Refrescar',
             icon: const Icon(Icons.refresh),
@@ -120,7 +133,7 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
                       ordersAsync.when(
                         data: (result) => _OrdenesTable(
                           result: result,
-                          canCancelProcessed: isInventoryChief,
+                          canUpdate: permission.canUpdate,
                           onPageChanged: _changePage,
                           onOpen: _openDetalle,
                           onAction: _runOrderAction,
@@ -185,6 +198,10 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
   }
 
   Future<void> _openDetalle(String nped) async {
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canRead !=
+        true) {
+      return;
+    }
     try {
       final doc = await ref.read(sugeridosApiProvider).fetchOne(nped);
       if (!mounted) return;
@@ -204,6 +221,10 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
   }
 
   Future<void> _runOrderAction(SugeridoOrdenModel order, String action) async {
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canUpdate !=
+        true) {
+      return;
+    }
     final label = action == 'autorizar'
         ? 'autorizar'
         : action == 'enviar'
@@ -229,6 +250,10 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canUpdate !=
+        true) {
+      return;
+    }
     try {
       await ref.read(sugeridosApiProvider).action(order.nped, action);
       if (!mounted) return;
@@ -250,14 +275,22 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
   }
 
   Future<void> _openNuevaOrden() async {
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canCreate !=
+        true) {
+      return;
+    }
     final contextData = await _pickNuevaOrdenContext();
     if (!mounted || contextData == null) return;
     await _createDraftOrder(contextData, const []);
   }
 
   Future<_NuevaOrdenContext?> _pickNuevaOrdenContext() async {
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canCreate !=
+        true) {
+      return null;
+    }
     final proveedores = await ref.read(sugeridosProveedoresProvider.future);
-    final sucs = await ref.read(sugeridosSucursalesProvider.future);
+    final sucs = await ref.read(ordenesSucursalesProvider.future);
     if (!mounted) return null;
     if (proveedores.isEmpty) {
       _snack('No hay proveedores disponibles.');
@@ -290,6 +323,10 @@ class _OrdenesCompraPageState extends ConsumerState<OrdenesCompraPage> {
     _NuevaOrdenContext contextData,
     List<SugeridoOrdenDraftItem> items,
   ) async {
+    if (ref.read(ordenesCompraCrudPermissionProvider).asData?.value.canCreate !=
+        true) {
+      return;
+    }
     try {
       final created = await ref
           .read(sugeridosApiProvider)
@@ -633,14 +670,14 @@ List<String> _sucursalesOrdenesPermitidas(List<String> items) {
 class _OrdenesTable extends StatelessWidget {
   const _OrdenesTable({
     required this.result,
-    required this.canCancelProcessed,
+    required this.canUpdate,
     required this.onPageChanged,
     required this.onOpen,
     required this.onAction,
   });
 
   final SugeridosPagedResult<SugeridoOrdenModel> result;
-  final bool canCancelProcessed;
+  final bool canUpdate;
   final ValueChanged<int> onPageChanged;
   final ValueChanged<String> onOpen;
   final void Function(SugeridoOrdenModel order, String action) onAction;
@@ -739,7 +776,7 @@ class _OrdenesTable extends StatelessWidget {
                           DataCell(
                             _OrdenActions(
                               order: order,
-                              canCancelProcessed: canCancelProcessed,
+                              canUpdate: canUpdate,
                               onOpen: onOpen,
                               onAction: onAction,
                             ),
@@ -759,13 +796,13 @@ class _OrdenesTable extends StatelessWidget {
 class _OrdenActions extends StatelessWidget {
   const _OrdenActions({
     required this.order,
-    required this.canCancelProcessed,
+    required this.canUpdate,
     required this.onOpen,
     required this.onAction,
   });
 
   final SugeridoOrdenModel order;
-  final bool canCancelProcessed;
+  final bool canUpdate;
   final ValueChanged<String> onOpen;
   final void Function(SugeridoOrdenModel order, String action) onAction;
 
@@ -782,38 +819,35 @@ class _OrdenActions extends StatelessWidget {
             icon: const Icon(Icons.visibility),
             onPressed: () => onOpen(order.nped),
           ),
-          IconButton(
-            tooltip: 'Enviar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.send),
-            onPressed: order.estatus == 'ABIERTO'
-                ? () => onAction(order, 'enviar')
-                : null,
-          ),
-          IconButton(
-            tooltip: 'Autorizar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.verified),
-            onPressed: order.estatus == 'PENDIENTE'
-                ? () => onAction(order, 'autorizar')
-                : null,
-          ),
-          IconButton(
-            tooltip: 'Cancelar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.cancel_outlined),
-            onPressed:
-                order.estatus == 'ABIERTO' ||
-                    order.estatus == 'PENDIENTE' ||
-                    (canCancelProcessed &&
-                        const {
-                          'PROCESADO',
-                          'VALIDADO',
-                          'RECHAZADO',
-                        }.contains(order.estatus))
-                ? () => onAction(order, 'anular')
-                : null,
-          ),
+          if (canUpdate && order.estatus == 'ABIERTO' && order.detalleActivo > 0)
+            IconButton(
+              tooltip: 'Enviar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.send),
+              onPressed: () => onAction(order, 'enviar'),
+            ),
+          if (canUpdate && order.inventoryChief && order.estatus == 'PENDIENTE')
+            IconButton(
+              tooltip: 'Autorizar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.verified),
+              onPressed: () => onAction(order, 'autorizar'),
+            ),
+          if (canUpdate &&
+              (order.estatus == 'ABIERTO' ||
+                  order.estatus == 'PENDIENTE' ||
+                  (order.inventoryChief &&
+                      const {
+                        'PROCESADO',
+                        'VALIDADO',
+                        'RECHAZADO',
+                      }.contains(order.estatus))))
+            IconButton(
+              tooltip: 'Cancelar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.cancel_outlined),
+              onPressed: () => onAction(order, 'anular'),
+            ),
         ],
       ),
     );

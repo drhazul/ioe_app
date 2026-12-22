@@ -104,6 +104,15 @@ class AccessRole {
 }
 
 class AccessUser {
+  String get displayName {
+    final name = [nombre, apellidos]
+        .whereType<String>()
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    return name.isEmpty ? username : name;
+  }
+
   final int id;
   final String username;
   final String? nombre;
@@ -161,65 +170,6 @@ class BackendModuloRef {
       );
 }
 
-class BackendGroupPerm {
-  final int idGrupModulo;
-  final String grupoNombre;
-  final bool canRead;
-  final bool canCreate;
-  final bool canUpdate;
-  final bool canDelete;
-  final bool activo;
-  final List<BackendModuloRef> modulos;
-
-  const BackendGroupPerm({
-    required this.idGrupModulo,
-    required this.grupoNombre,
-    required this.canRead,
-    required this.canCreate,
-    required this.canUpdate,
-    required this.canDelete,
-    required this.activo,
-    required this.modulos,
-  });
-
-  factory BackendGroupPerm.fromJson(Map<String, dynamic> json) =>
-      BackendGroupPerm(
-        idGrupModulo: (json['idGrupModulo'] as num).toInt(),
-        grupoNombre: json['grupoNombre'] as String,
-        canRead: json['canRead'] == true || json['canRead'] == 1,
-        canCreate: json['canCreate'] == true || json['canCreate'] == 1,
-        canUpdate: json['canUpdate'] == true || json['canUpdate'] == 1,
-        canDelete: json['canDelete'] == true || json['canDelete'] == 1,
-        activo: json['activo'] == true || json['activo'] == 1,
-        modulos: (json['modulos'] as List<dynamic>)
-            .map(
-              (e) => BackendModuloRef.fromJson(
-                Map<String, dynamic>.from(e as Map),
-              ),
-            )
-            .toList(),
-      );
-
-  BackendGroupPerm copyWith({
-    bool? canRead,
-    bool? canCreate,
-    bool? canUpdate,
-    bool? canDelete,
-    bool? activo,
-  }) {
-    return BackendGroupPerm(
-      idGrupModulo: idGrupModulo,
-      grupoNombre: grupoNombre,
-      canRead: canRead ?? this.canRead,
-      canCreate: canCreate ?? this.canCreate,
-      canUpdate: canUpdate ?? this.canUpdate,
-      canDelete: canDelete ?? this.canDelete,
-      activo: activo ?? this.activo,
-      modulos: modulos,
-    );
-  }
-}
-
 class FrontModuloRef {
   final int id;
   final String codigo;
@@ -265,5 +215,125 @@ class FrontGroupEnrollment {
                   FrontModuloRef.fromJson(Map<String, dynamic>.from(e as Map)),
             )
             .toList(),
+      );
+}
+
+class FrontCrudPermission {
+  final int idModFront;
+  final String codigoFront;
+  final String nombreFront;
+  final int idModulo;
+  final String codigoBackend;
+  final String nombreBackend;
+  final bool canRead;
+  final bool canCreate;
+  final bool canUpdate;
+  final bool canDelete;
+  final bool activo;
+
+  const FrontCrudPermission({
+    required this.idModFront,
+    required this.codigoFront,
+    required this.nombreFront,
+    required this.idModulo,
+    required this.codigoBackend,
+    required this.nombreBackend,
+    this.canRead = false,
+    this.canCreate = false,
+    this.canUpdate = false,
+    this.canDelete = false,
+    this.activo = false,
+  });
+
+  factory FrontCrudPermission.fromJson(Map<String, dynamic> json) =>
+      FrontCrudPermission(
+        idModFront: (json['idModFront'] as num).toInt(),
+        codigoFront: json['codigoFront'] as String,
+        nombreFront: json['nombreFront'] as String,
+        idModulo: (json['idModulo'] as num).toInt(),
+        codigoBackend: json['codigoBackend'] as String,
+        nombreBackend: json['nombreBackend'] as String,
+        canRead: json['canRead'] == true || json['canRead'] == 1,
+        canCreate: json['canCreate'] == true || json['canCreate'] == 1,
+        canUpdate: json['canUpdate'] == true || json['canUpdate'] == 1,
+        canDelete: json['canDelete'] == true || json['canDelete'] == 1,
+        activo: json['activo'] == true || json['activo'] == 1,
+      );
+
+  bool samePairAs(FrontCrudPermission other) =>
+      idModFront == other.idModFront && idModulo == other.idModulo;
+
+  FrontCrudPermission copyWith({
+    bool? canRead,
+    bool? canCreate,
+    bool? canUpdate,
+    bool? canDelete,
+    bool? activo,
+  }) => FrontCrudPermission(
+    idModFront: idModFront,
+    codigoFront: codigoFront,
+    nombreFront: nombreFront,
+    idModulo: idModulo,
+    codigoBackend: codigoBackend,
+    nombreBackend: nombreBackend,
+    canRead: canRead ?? this.canRead,
+    canCreate: canCreate ?? this.canCreate,
+    canUpdate: canUpdate ?? this.canUpdate,
+    canDelete: canDelete ?? this.canDelete,
+    activo: activo ?? this.activo,
+  );
+
+  Map<String, dynamic> toApiJson() => {
+    'idModFront': idModFront,
+    'idModulo': idModulo,
+    'canRead': canRead,
+    'canCreate': canCreate,
+    'canUpdate': canUpdate,
+    'canDelete': canDelete,
+    'activo': activo,
+  };
+}
+
+class EffectiveFrontCrudQuery {
+  final String frontCode;
+  final String backendCode;
+
+  const EffectiveFrontCrudQuery({
+    required this.frontCode,
+    required this.backendCode,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is EffectiveFrontCrudQuery &&
+      other.frontCode == frontCode &&
+      other.backendCode == backendCode;
+
+  @override
+  int get hashCode => Object.hash(frontCode, backendCode);
+}
+
+class EffectiveFrontCrudPermission {
+  final bool canRead;
+  final bool canCreate;
+  final bool canUpdate;
+  final bool canDelete;
+  final bool accesoTotal;
+
+  const EffectiveFrontCrudPermission({
+    this.canRead = false,
+    this.canCreate = false,
+    this.canUpdate = false,
+    this.canDelete = false,
+    this.accesoTotal = false,
+  });
+
+  factory EffectiveFrontCrudPermission.fromJson(Map<String, dynamic> json) =>
+      EffectiveFrontCrudPermission(
+        canRead: json['canRead'] == true || json['canRead'] == 1,
+        canCreate: json['canCreate'] == true || json['canCreate'] == 1,
+        canUpdate: json['canUpdate'] == true || json['canUpdate'] == 1,
+        canDelete: json['canDelete'] == true || json['canDelete'] == 1,
+        accesoTotal: json['accesoTotal'] == true || json['accesoTotal'] == 1,
       );
 }

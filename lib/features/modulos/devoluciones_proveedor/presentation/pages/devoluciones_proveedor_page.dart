@@ -51,25 +51,38 @@ class _DevolucionesProveedorPageState
 
   @override
   Widget build(BuildContext context) {
-    final docs = _hasAppliedFilters
+    final permissionAsync = ref.watch(devProvdCrudPermissionProvider);
+    final permission = permissionAsync.asData?.value;
+    final canRead = permission?.canRead == true;
+    final docs = canRead && _hasAppliedFilters
         ? ref.watch(devDocumentsProvider(_filters))
         : null;
-    final providersAsync = ref.watch(devProvidersProvider);
-    final branches = List<DevBranch>.of(
-      ref.watch(devBranchesProvider).value ?? const <DevBranch>[],
-    );
+    final providersAsync = canRead
+        ? ref.watch(devProvidersProvider)
+        : const AsyncValue.data(<DevProvider>[]);
+    final branches = canRead
+        ? List<DevBranch>.of(
+            ref.watch(devBranchesProvider).value ?? const <DevBranch>[],
+          )
+        : <DevBranch>[];
     branches.sort((a, b) => a.suc.compareTo(b.suc));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Devoluciones a proveedor'),
         actions: [
+          if (permission?.canRead == true && permission?.canUpdate == true)
+            IconButton(
+              onPressed: _selectedDocs.isNotEmpty
+                  ? _sendSelectedToTransit
+                  : null,
+              icon: const Icon(Icons.local_shipping_outlined),
+              tooltip: 'Enviar a tránsito',
+            ),
           IconButton(
-            onPressed: _selectedDocs.isNotEmpty ? _sendSelectedToTransit : null,
-            icon: const Icon(Icons.local_shipping_outlined),
-            tooltip: 'Enviar a tránsito',
-          ),
-          IconButton(
-            onPressed: _selectedDocs.isNotEmpty && !_printingDocument
+            onPressed:
+                permission?.canRead == true &&
+                    _selectedDocs.isNotEmpty &&
+                    !_printingDocument
                 ? _printSelectedDocument
                 : null,
             icon: _printingDocument
@@ -82,13 +95,14 @@ class _DevolucionesProveedorPageState
                 ? 'Seleccione un documento para imprimir'
                 : 'Imprimir ${_selectedDocs.length} documento(s)',
           ),
+          if (permission?.canRead == true && permission?.canCreate == true)
+            IconButton(
+              onPressed: _newDocument,
+              icon: const Icon(Icons.add),
+              tooltip: 'Nueva devolución',
+            ),
           IconButton(
-            onPressed: _newDocument,
-            icon: const Icon(Icons.add),
-            tooltip: 'Nueva devolución',
-          ),
-          IconButton(
-            onPressed: _hasAppliedFilters
+            onPressed: permission?.canRead == true && _hasAppliedFilters
                 ? () => ref.invalidate(devDocumentsProvider(_filters))
                 : null,
             icon: const Icon(Icons.refresh),
@@ -96,203 +110,233 @@ class _DevolucionesProveedorPageState
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: 260,
-                  child: TextField(
-                    controller: _documentController,
-                    decoration: const InputDecoration(
-                      labelText: 'Documento',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onSubmitted: (_) => _applyFilters(),
-                  ),
-                ),
-                SizedBox(
-                  width: 160,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _suc,
-                    decoration: const InputDecoration(
-                      labelText: 'Sucursal',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('Todas')),
-                      ...branches.map(
-                        (x) =>
-                            DropdownMenuItem(value: x.suc, child: Text(x.suc)),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() {
-                      _suc = v ?? '';
-                    }),
-                  ),
-                ),
-                SizedBox(
-                  width: 290,
-                  child: providersAsync.when(
-                    data: (items) {
-                      final providers = List<DevProvider>.of(items)
-                        ..sort((a, b) => a.id.compareTo(b.id));
-                      return DropdownButtonFormField<int>(
-                        initialValue: _provider,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Proveedor',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          const DropdownMenuItem<int>(
-                            value: null,
-                            child: Text('Todos'),
-                          ),
-                          ...providers.map(
-                            (provider) => DropdownMenuItem<int>(
-                              value: provider.id,
-                              child: Text(
-                                '${provider.id} - ${provider.name}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ],
-                        onChanged: (value) => setState(() => _provider = value),
-                      );
-                    },
-                    loading: () => const LinearProgressIndicator(),
-                    error: (error, _) => Text('Proveedores: $error'),
-                  ),
-                ),
-                SizedBox(
-                  width: 180,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _status,
-                    decoration: const InputDecoration(
-                      labelText: 'Estatus',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: '', child: Text('Todos')),
-                      DropdownMenuItem(
-                        value: 'BORRADOR',
-                        child: Text('BORRADOR'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'AUTORIZADA',
-                        child: Text('AUTORIZADA'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'RECHAZADA',
-                        child: Text('NO ACEPTADA'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'EN_TRANSITO',
-                        child: Text('EN TRANSITO'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'RECIBIDA',
-                        child: Text('RECIBIDA'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'PENDIENTE',
-                        child: Text('PENDIENTE'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'CANCELADA',
-                        child: Text('CANCELADA'),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() {
-                      _status = v ?? '';
-                    }),
-                  ),
-                ),
-                SizedBox(
-                  width: 180,
-                  child: TextField(
-                    controller: _dateController,
-                    readOnly: true,
-                    decoration: InputDecoration(
-                      labelText: 'Fecha',
-                      hintText: 'YYYY-MM-DD',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                      suffixIcon: IconButton(
-                        tooltip: 'Seleccionar fecha',
-                        icon: const Icon(Icons.calendar_month),
-                        onPressed: _pickDate,
-                      ),
-                    ),
-                    onTap: _pickDate,
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: _applyFilters,
-                  icon: const Icon(Icons.search),
-                  label: const Text('Consultar'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _clearFilters,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Limpiar'),
-                ),
-              ],
+      body: permissionAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => Center(
+          child: Text(
+            apiErrorMessage(
+              error,
+              fallback: 'No fue posible verificar permisos de devoluciones.',
             ),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: docs == null
-                ? const Center(
-                    child: Text('Capture al menos un filtro para consultar.'),
-                  )
-                : docs.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(
-                      child: Text(
-                        apiErrorMessage(
-                          e,
-                          fallback: 'No fue posible consultar devoluciones.',
-                        ),
-                      ),
-                    ),
-                    data: (result) => ListView(
-                      padding: const EdgeInsets.all(12),
+        ),
+        data: (access) => !access.canRead
+            ? const Center(
+                child: Text('No tienes permiso de lectura para devoluciones.'),
+              )
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _DocumentsTable(
-                          result: result,
-                          selectedDocs: _selectedDocs,
-                          onSelected: (document, selected) => setState(() {
-                            if (selected) {
-                              _selectedDocs.add(document.doc);
-                            } else {
-                              _selectedDocs.remove(document.doc);
-                            }
-                          }),
-                          onPageChanged: (page) => setState(() => _page = page),
-                          onOpen: (document) => context.go(
-                            '/modulos/devoluciones-proveedor/${Uri.encodeComponent(document.doc)}',
+                        SizedBox(
+                          width: 260,
+                          child: TextField(
+                            controller: _documentController,
+                            decoration: const InputDecoration(
+                              labelText: 'Documento',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onSubmitted: (_) => _applyFilters(),
                           ),
-                          onAction: _runDocumentAction,
-                          processingDoc: _processingDoc,
+                        ),
+                        SizedBox(
+                          width: 160,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _suc,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Sucursal',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: '',
+                                child: Text('Todas'),
+                              ),
+                              ...branches.map(
+                                (x) => DropdownMenuItem(
+                                  value: x.suc,
+                                  child: Text(x.suc),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _suc = v ?? '';
+                            }),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 290,
+                          child: providersAsync.when(
+                            data: (items) {
+                              final providers = List<DevProvider>.of(items)
+                                ..sort((a, b) => a.id.compareTo(b.id));
+                              return DropdownButtonFormField<int>(
+                                initialValue: _provider,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Proveedor',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  const DropdownMenuItem<int>(
+                                    value: null,
+                                    child: Text('Todos'),
+                                  ),
+                                  ...providers.map(
+                                    (provider) => DropdownMenuItem<int>(
+                                      value: provider.id,
+                                      child: Text(
+                                        '${provider.id} - ${provider.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (value) =>
+                                    setState(() => _provider = value),
+                              );
+                            },
+                            loading: () => const LinearProgressIndicator(),
+                            error: (error, _) => Text('Proveedores: $error'),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 180,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _status,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Estatus',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: '', child: Text('Todos')),
+                              DropdownMenuItem(
+                                value: 'BORRADOR',
+                                child: Text('BORRADOR'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'AUTORIZADA',
+                                child: Text('AUTORIZADA'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'RECHAZADA',
+                                child: Text('NO ACEPTADA'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'EN_TRANSITO',
+                                child: Text('EN TRANSITO'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'RECIBIDA',
+                                child: Text('RECIBIDA'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'PENDIENTE',
+                                child: Text('PENDIENTE'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'CANCELADA',
+                                child: Text('CANCELADA'),
+                              ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _status = v ?? '';
+                            }),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 180,
+                          child: TextField(
+                            controller: _dateController,
+                            readOnly: true,
+                            decoration: InputDecoration(
+                              labelText: 'Fecha',
+                              hintText: 'YYYY-MM-DD',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: IconButton(
+                                tooltip: 'Seleccionar fecha',
+                                icon: const Icon(Icons.calendar_month),
+                                onPressed: _pickDate,
+                              ),
+                            ),
+                            onTap: _pickDate,
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _applyFilters,
+                          icon: const Icon(Icons.search),
+                          label: const Text('Consultar'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _clearFilters,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Limpiar'),
                         ),
                       ],
                     ),
                   ),
-          ),
-        ],
+                  const Divider(height: 1),
+                  Expanded(
+                    child: docs == null
+                        ? const Center(
+                            child: Text(
+                              'Capture al menos un filtro para consultar.',
+                            ),
+                          )
+                        : docs.when(
+                            loading: () => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                            error: (e, _) => Center(
+                              child: Text(
+                                apiErrorMessage(
+                                  e,
+                                  fallback:
+                                      'No fue posible consultar devoluciones.',
+                                ),
+                              ),
+                            ),
+                            data: (result) => ListView(
+                              padding: const EdgeInsets.all(12),
+                              children: [
+                                _DocumentsTable(
+                                  result: result,
+                                  selectedDocs: _selectedDocs,
+                                  onSelected: (document, selected) =>
+                                      setState(() {
+                                        if (selected) {
+                                          _selectedDocs.add(document.doc);
+                                        } else {
+                                          _selectedDocs.remove(document.doc);
+                                        }
+                                      }),
+                                  onPageChanged: (page) =>
+                                      setState(() => _page = page),
+                                  onOpen: (document) => context.go(
+                                    '/modulos/devoluciones-proveedor/${Uri.encodeComponent(document.doc)}',
+                                  ),
+                                  onAction: _runDocumentAction,
+                                  processingDoc: _processingDoc,
+                                  canUpdate: access.canUpdate,
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -360,6 +404,10 @@ class _DevolucionesProveedorPageState
 
   Future<void> _newDocument() async {
     try {
+      await requireDevProvdPermissions(
+        ref.read(devProvdCrudPermissionProvider.future),
+        canCreate: true,
+      );
       final values = await Future.wait([
         ref.read(devBranchesProvider.future),
         ref.read(devProvidersProvider.future),
@@ -411,6 +459,20 @@ class _DevolucionesProveedorPageState
   }
 
   Future<void> _runDocumentAction(DevDocument document, String action) async {
+    try {
+      await requireDevProvdPermissions(
+        ref.read(devProvdCrudPermissionProvider.future),
+        canUpdate: true,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
+      }
+      return;
+    }
+    if (!mounted) return;
     String? reason;
     if (action == 'rechazar') {
       final controller = TextEditingController();
@@ -530,6 +592,19 @@ class _DevolucionesProveedorPageState
   Future<void> _sendSelectedToTransit() async {
     final documents = _selectedDocs.toList(growable: false);
     if (documents.isEmpty) return;
+    try {
+      await requireDevProvdPermissions(
+        ref.read(devProvdCrudPermissionProvider.future),
+        canUpdate: true,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(apiErrorMessage(error))));
+      }
+      return;
+    }
     final api = ref.read(devolucionProveedorApiProvider);
     List<DevDocument> selected;
     try {
@@ -676,6 +751,7 @@ class _DocumentsTable extends StatelessWidget {
     required this.onOpen,
     required this.onAction,
     required this.processingDoc,
+    required this.canUpdate,
   });
 
   final DevPaged<DevDocument> result;
@@ -685,6 +761,7 @@ class _DocumentsTable extends StatelessWidget {
   final ValueChanged<DevDocument> onOpen;
   final void Function(DevDocument document, String action) onAction;
   final String? processingDoc;
+  final bool canUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -800,6 +877,7 @@ class _DocumentsTable extends StatelessWidget {
                               processing: processingDoc == document.doc,
                               onOpen: () => onOpen(document),
                               onAction: (action) => onAction(document, action),
+                              canUpdate: canUpdate,
                             ),
                           ),
                         ],
@@ -820,12 +898,14 @@ class _DocumentActions extends StatelessWidget {
     required this.processing,
     required this.onOpen,
     required this.onAction,
+    required this.canUpdate,
   });
 
   final DevDocument document;
   final bool processing;
   final VoidCallback onOpen;
   final ValueChanged<String> onAction;
+  final bool canUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -842,36 +922,38 @@ class _DocumentActions extends StatelessWidget {
             icon: const Icon(Icons.visibility),
             onPressed: processing ? null : onOpen,
           ),
-          IconButton(
-            tooltip: 'Autorizar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.verified_outlined),
-            onPressed: canOperate && status == 'PENDIENTE'
-                ? () => onAction('autorizar')
-                : null,
-          ),
-          IconButton(
-            tooltip: 'Rechazar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.thumb_down_alt_outlined),
-            onPressed: canOperate && status == 'PENDIENTE'
-                ? () => onAction('rechazar')
-                : null,
-          ),
-          IconButton(
-            tooltip: 'Marcar como recibida',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.move_to_inbox_outlined),
-            onPressed: canOperate && status == 'EN_TRANSITO'
-                ? () => onAction('recibir')
-                : null,
-          ),
-          IconButton(
-            tooltip: 'Cancelar',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.cancel_outlined),
-            onPressed: canOperate ? () => onAction('cancelar') : null,
-          ),
+          if (canUpdate) ...[
+            IconButton(
+              tooltip: 'Autorizar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.verified_outlined),
+              onPressed: canOperate && status == 'PENDIENTE'
+                  ? () => onAction('autorizar')
+                  : null,
+            ),
+            IconButton(
+              tooltip: 'Rechazar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.thumb_down_alt_outlined),
+              onPressed: canOperate && status == 'PENDIENTE'
+                  ? () => onAction('rechazar')
+                  : null,
+            ),
+            IconButton(
+              tooltip: 'Marcar como recibida',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.move_to_inbox_outlined),
+              onPressed: canOperate && status == 'EN_TRANSITO'
+                  ? () => onAction('recibir')
+                  : null,
+            ),
+            IconButton(
+              tooltip: 'Cancelar',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.cancel_outlined),
+              onPressed: canOperate ? () => onAction('cancelar') : null,
+            ),
+          ],
         ],
       ),
     );

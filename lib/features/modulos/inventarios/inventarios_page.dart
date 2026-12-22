@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/core/auth/auth_controller.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'inventarios_models.dart';
 import 'inventarios_providers.dart';
 
@@ -15,6 +16,15 @@ String _compactLogValue(dynamic value, {int max = 800}) {
   if (text.length <= max) return text;
   return '${text.substring(0, max)}...';
 }
+
+const _conteosPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_ALM',
+  backendCode: 'conteos',
+);
+const _controlPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'DAT_JAA_ALM',
+  backendCode: 'datcontctrl',
+);
 
 class InventariosPage extends ConsumerStatefulWidget {
   const InventariosPage({super.key});
@@ -102,26 +112,44 @@ class _InventariosPageState extends ConsumerState<InventariosPage> {
     final dataAsync = ref.watch(inventariosListProvider);
     final allowedAsync = ref.watch(inventariosAllowedSucProvider);
     final selectedSuc = ref.watch(inventariosSelectedSucProvider);
-    final auth = ref.watch(authControllerProvider);
-    final isAdmin = (auth.roleId ?? 0) == 1;
+    final conteosPermissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(_conteosPermissionQuery),
+    );
+    final controlPermissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(_controlPermissionQuery),
+    );
+    final conteosPermissions = conteosPermissionAsync.asData?.value;
+    final controlPermissions = controlPermissionAsync.asData?.value;
+    final isAdmin = conteosPermissions?.accesoTotal ?? false;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inventarios (DAT_CONT_CTRL)'),
         actions: [
-          IconButton(
-            onPressed: () => ref.invalidate(inventariosListProvider),
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refrescar',
-          ),
+          if (conteosPermissions?.canRead == true)
+            IconButton(
+              onPressed: () => ref.invalidate(inventariosListProvider),
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refrescar',
+            ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => context.go('/inventarios/new'),
+        onPressed: controlPermissions?.canCreate == true
+            ? () => context.go('/inventarios/new')
+            : null,
+        tooltip: controlPermissions?.canCreate == true
+            ? 'Crear conteo'
+            : 'Sin permiso para crear conteos',
         child: const Icon(Icons.add),
       ),
       body: dataAsync.when(
         data: (rows) {
+          if (conteosPermissions?.canRead != true) {
+            return const Center(
+              child: Text('No tienes permiso de lectura para Inventarios'),
+            );
+          }
           final allowed = allowedAsync.asData?.value ?? const <String>[];
           final rowSucs = <String>{};
           for (final row in rows) {
@@ -163,8 +191,13 @@ class _InventariosPageState extends ConsumerState<InventariosPage> {
                     padding: const EdgeInsets.all(12),
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: filteredRows.length,
-                    itemBuilder: (_, index) =>
-                        _InventarioTile(model: filteredRows[index]),
+                    itemBuilder: (_, index) => _InventarioTile(
+                      model: filteredRows[index],
+                      canDelete: controlPermissions?.canDelete == true,
+                      canUploadItems: conteosPermissions?.canCreate == true,
+                      canUpdate: conteosPermissions?.canUpdate == true,
+                      canReadDetails: conteosPermissions?.canRead == true,
+                    ),
                     separatorBuilder: (context, _) => const SizedBox(height: 8),
                   ),
           );
@@ -279,9 +312,19 @@ class _InventariosPageState extends ConsumerState<InventariosPage> {
 }
 
 class _InventarioTile extends ConsumerStatefulWidget {
-  const _InventarioTile({required this.model});
+  const _InventarioTile({
+    required this.model,
+    required this.canDelete,
+    required this.canUploadItems,
+    required this.canUpdate,
+    required this.canReadDetails,
+  });
 
   final DatContCtrlModel model;
+  final bool canDelete;
+  final bool canUploadItems;
+  final bool canUpdate;
+  final bool canReadDetails;
 
   @override
   ConsumerState<_InventarioTile> createState() => _InventarioTileState();
@@ -350,13 +393,14 @@ class _InventarioTileState extends ConsumerState<_InventarioTile> {
                     ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.delete),
-                  tooltip: 'Eliminar',
-                  onPressed: (busy || isAdjusted)
-                      ? null
-                      : () => _confirmDelete(context),
-                ),
+                if (widget.canDelete)
+                  IconButton(
+                    icon: const Icon(Icons.delete),
+                    tooltip: 'Eliminar',
+                    onPressed: (busy || isAdjusted)
+                        ? null
+                        : () => _confirmDelete(context),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -364,37 +408,40 @@ class _InventarioTileState extends ConsumerState<_InventarioTile> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton.icon(
-                  onPressed: (!hasCont || busy || isAdjusted)
-                      ? null
-                      : _pickAndUploadExcel,
-                  icon: _uploading
-                      ? const SizedBox(
-                          height: 16,
-                          width: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.upload_file),
-                  label: Text(_uploading ? 'Subiendo...' : 'Subir Excel'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: (!hasCont || busy || isAdjusted)
-                      ? null
-                      : _applyAdjustment,
-                  icon: _applying
-                      ? const SizedBox(
-                          height: 16,
-                          width: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_circle_outline),
-                  label: Text(_applying ? 'Aplicando...' : 'Aplicar ajuste'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: hasCont ? () => _goToDetalle(context) : null,
-                  icon: const Icon(Icons.list_alt),
-                  label: const Text('Ver detalle'),
-                ),
+                if (widget.canUploadItems)
+                  OutlinedButton.icon(
+                    onPressed: (!hasCont || busy || isAdjusted)
+                        ? null
+                        : _pickAndUploadExcel,
+                    icon: _uploading
+                        ? const SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.upload_file),
+                    label: Text(_uploading ? 'Subiendo...' : 'Subir Excel'),
+                  ),
+                if (widget.canUpdate)
+                  OutlinedButton.icon(
+                    onPressed: (!hasCont || busy || isAdjusted)
+                        ? null
+                        : _applyAdjustment,
+                    icon: _applying
+                        ? const SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_circle_outline),
+                    label: Text(_applying ? 'Aplicando...' : 'Aplicar ajuste'),
+                  ),
+                if (widget.canReadDetails)
+                  OutlinedButton.icon(
+                    onPressed: hasCont ? () => _goToDetalle(context) : null,
+                    icon: const Icon(Icons.list_alt),
+                    label: const Text('Ver detalle'),
+                  ),
               ],
             ),
           ],

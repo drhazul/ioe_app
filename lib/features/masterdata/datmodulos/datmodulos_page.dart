@@ -1,3 +1,4 @@
+import 'package:ioe_app/features/masterdata/access/access_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,10 +29,12 @@ class DatmodulosPage extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => context.go('$baseRoute/new'),
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: !canWriteAccess(context)
+          ? null
+          : FloatingActionButton(
+              onPressed: () => context.go('$baseRoute/new'),
+              child: const Icon(Icons.add),
+            ),
       body: modulosAsync.when(
         data: (items) =>
             _DatmodulosList(items: items, ref: ref, baseRoute: baseRoute),
@@ -423,12 +426,16 @@ class _ModuloRow extends StatelessWidget {
                   IconButton(
                     icon: const Icon(Icons.edit),
                     tooltip: 'Editar',
-                    onPressed: () => context.go('$baseRoute/${modulo.codigo}'),
+                    onPressed: canWriteAccess(context)
+                        ? () => context.go('$baseRoute/${modulo.codigo}')
+                        : null,
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete),
                     tooltip: 'Eliminar',
-                    onPressed: () => _confirmDelete(context),
+                    onPressed: canWriteAccess(context)
+                        ? () => _confirmDelete(context)
+                        : null,
                   ),
                 ],
               ),
@@ -481,7 +488,9 @@ class _ModuloRow extends StatelessWidget {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al eliminar: ${e.message ?? e.toString()}')),
+        SnackBar(
+          content: Text('Error al eliminar: ${e.message ?? e.toString()}'),
+        ),
       );
     } catch (e) {
       ref.invalidate(datmodulosListProvider);

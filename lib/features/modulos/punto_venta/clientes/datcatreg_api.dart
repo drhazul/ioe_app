@@ -8,10 +8,10 @@ class DatCatRegApi {
   final Storage storage;
   DatCatRegApi(this.dio, this.storage);
 
-  Future<List<DatCatRegModel>> fetchRegimenes() async {
+  Future<List<DatCatRegModel>> fetchRegimenes(String front) async {
     final token = await storage.getAccessToken();
     final res = await dio.get(
-      '/datcatreg',
+      '/datcatreg/consulta/$front',
       queryParameters: {'_': DateTime.now().millisecondsSinceEpoch},
       options: token == null || token.isEmpty
           ? null

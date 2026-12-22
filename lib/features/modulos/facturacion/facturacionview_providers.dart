@@ -1,14 +1,53 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/core/dio_provider.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'facturacion_api.dart';
+
+const _facturacionViewPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_VIEW',
+  backendCode: 'facturacion',
+);
+const _facturacionGestionPermissionQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA',
+  backendCode: 'facturacion',
+);
 
 const facturacionViewEstatusFacturadoCancelPendiente =
     'FACTURADO Y CANCELACION PENDIENTE';
 
 final facturacionApiProvider = Provider<FacturacionApi>(
-  (ref) => FacturacionApi(ref.read(dioProvider)),
+  (ref) => FacturacionApi(ref.read(dioProvider), vistaConsulta: true),
 );
+
+final facturacionSucursalesProvider =
+    FutureProvider.autoDispose<List<FacturacionSucursal>>((ref) async {
+      final auth = ref.watch(authControllerProvider);
+      if (!auth.isAuthenticated) return const <FacturacionSucursal>[];
+      final permission = await ref.watch(
+        effectiveFrontCrudPermissionProvider(
+          _facturacionViewPermissionQuery,
+        ).future,
+      );
+      if (!permission.canRead) return const <FacturacionSucursal>[];
+      return ref.read(facturacionApiProvider).fetchSucursales();
+    });
+
+final facturacionGestionSucursalesProvider =
+    FutureProvider.autoDispose<List<FacturacionSucursal>>((ref) async {
+      final auth = ref.watch(authControllerProvider);
+      if (!auth.isAuthenticated) return const <FacturacionSucursal>[];
+      final permission = await ref.watch(
+        effectiveFrontCrudPermissionProvider(
+          _facturacionGestionPermissionQuery,
+        ).future,
+      );
+      if (!permission.canRead || !permission.canUpdate) {
+        return const <FacturacionSucursal>[];
+      }
+      return FacturacionApi(ref.read(dioProvider)).fetchSucursales();
+    });
 
 final facturacionPageProvider = StateProvider<int>((ref) => 1);
 final facturacionPageSizeProvider = StateProvider<int>((ref) => 150);
@@ -18,6 +57,21 @@ final facturasPendientesProvider = FutureProvider<FacturacionPendientesPage>((
 ) async {
   final auth = ref.watch(authControllerProvider);
   if (!auth.isAuthenticated) {
+    return const FacturacionPendientesPage(
+      data: [],
+      total: 0,
+      page: 1,
+      pageSize: 150,
+      totalPages: 0,
+    );
+  }
+
+  final permission = await ref.watch(
+    effectiveFrontCrudPermissionProvider(
+      _facturacionViewPermissionQuery,
+    ).future,
+  );
+  if (!permission.canRead) {
     return const FacturacionPendientesPage(
       data: [],
       total: 0,

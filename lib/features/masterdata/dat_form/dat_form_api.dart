@@ -7,6 +7,52 @@ class DatFormApi {
 
   final Dio dio;
 
+  Future<List<DatFormModel>> fetchAdminDatForms({
+    bool includeInactive = true,
+  }) async {
+    final res = await dio.get(
+      '/dat-form/admin',
+      queryParameters: {if (includeInactive) 'includeInactive': 'true'},
+    );
+    final data = res.data;
+    if (data is! List) return const [];
+    return data
+        .map(
+          (row) => DatFormModel.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .where((item) => item.idform > 0 && item.form.isNotEmpty)
+        .toList();
+  }
+
+  Future<DatFormModel> fetchAdminDatForm(int idform) async {
+    final res = await dio.get('/dat-form/admin/$idform');
+    return DatFormModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<DatFormModel> createAdminDatForm(Map<String, dynamic> payload) async {
+    final res = await dio.post('/dat-form/admin', data: _cleanPayload(payload));
+    return DatFormModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<DatFormModel> updateAdminDatForm(
+    int idform,
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await dio.patch(
+      '/dat-form/admin/$idform',
+      data: _cleanPayload(payload),
+    );
+    return DatFormModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<void> updateAdminDatFormEstado(int idform, bool estado) async {
+    await dio.patch('/dat-form/admin/$idform/estado', data: {'estado': estado});
+  }
+
+  Future<void> deleteAdminDatForm(int idform) async {
+    await dio.delete('/dat-form/admin/$idform');
+  }
+
   Future<List<DatFormModel>> fetchDatForms({
     String? form,
     String? nom,

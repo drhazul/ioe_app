@@ -62,8 +62,7 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     super.initState();
     final filter = ref.read(ordenesTrabajoVencerFilterProvider);
     _restore(filter);
-    unawaited(_loadSucursales());
-    unawaited(_initializeRoleSpecificFilters());
+    unawaited(_initializeReadAccess());
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) return;
       setState(() {});
@@ -73,11 +72,24 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     });
   }
 
+  Future<void> _initializeReadAccess() async {
+    try {
+      final permission = await ref.read(
+        ordenesTrabajoVencerCrudPermissionProvider.future,
+      );
+      if (!mounted || !permission.canRead) return;
+      unawaited(_loadSucursales());
+      unawaited(_initializeRoleSpecificFilters());
+    } catch (_) {
+      // La pantalla de build muestra el estado de permiso/carga.
+    }
+  }
+
   Future<void> _loadSucursales() async {
     try {
       final options = await ref
           .read(ordenesTrabajoApiProvider)
-          .fetchSucursales();
+          .fetchSucursales(frontCode: 'DAT_JAO_ORDENES_VENCER');
       if (!mounted) return;
       setState(() => _sucursalOptions = options);
     } catch (error) {
@@ -112,7 +124,10 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
       final optionsById = <String, OrdenTrabajoColaboradorOption>{};
       final api = ref.read(ordenesTrabajoApiProvider);
       for (final suc in sucs) {
-        final options = await api.fetchAsignarColaboradores(suc);
+        final options = await api.fetchAsignarColaboradores(
+          suc,
+          context: OrdenesTrabajoColaboradoresContext.vencer,
+        );
         for (final option in options) {
           final id = option.idopv.trim();
           final searchableLabel = '${option.label} $id'.toUpperCase();
@@ -124,7 +139,9 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
       }
       if (!mounted) return;
       final options = optionsById.values.toList()
-        ..sort((a, b) => a.label.toUpperCase().compareTo(b.label.toUpperCase()));
+        ..sort(
+          (a, b) => a.label.toUpperCase().compareTo(b.label.toUpperCase()),
+        );
       final selectedAssigned = _asign.text.trim();
       if (selectedAssigned.isNotEmpty &&
           !options.any((option) => option.idopv.trim() == selectedAssigned)) {
@@ -144,15 +161,15 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     }
   }
 
-  bool _isMaquilaRole(String roleCode) =>
-      const {'ENC_MAQUILA', 'ENCARGADO_MAQUILA'}.contains(
-        roleCode.trim().toUpperCase(),
-      );
+  bool _isMaquilaRole(String roleCode) => const {
+    'ENC_MAQUILA',
+    'ENCARGADO_MAQUILA',
+  }.contains(roleCode.trim().toUpperCase());
 
-  bool _isBiselRole(String roleCode) =>
-      const {'ENC_BISEL', 'ENCARGADO_BISELADO'}.contains(
-        roleCode.trim().toUpperCase(),
-      );
+  bool _isBiselRole(String roleCode) => const {
+    'ENC_BISEL',
+    'ENCARGADO_BISELADO',
+  }.contains(roleCode.trim().toUpperCase());
 
   String? _roleTipoForRole(String roleCode) {
     if (_isMaquilaRole(roleCode)) return 'TALLADO';
@@ -216,9 +233,7 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
       tipo: _roleTipo,
     );
     _restore(clearFilter);
-    ref
-        .read(ordenesTrabajoVencerFilterProvider.notifier)
-        .state = clearFilter;
+    ref.read(ordenesTrabajoVencerFilterProvider.notifier).state = clearFilter;
     setState(_selectedIords.clear);
   }
 
@@ -244,7 +259,7 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     try {
       final detail = await ref
           .read(ordenesTrabajoApiProvider)
-          .fetchDetail(item.iord);
+          .fetchOrdenesVencerDetail(item.iord);
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -389,6 +404,15 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(ordenesTrabajoVencerCrudPermissionProvider);
+    if (permission.isLoading) {
+      return _permissionScaffold(const CircularProgressIndicator());
+    }
+    if (permission.valueOrNull?.canRead != true) {
+      return _permissionScaffold(
+        const Text('No tienes permiso de lectura para Órdenes a Vencer.'),
+      );
+    }
     final panel = ref.watch(ordenesTrabajoVencerPanelProvider);
     final roleCode = panel.valueOrNull?.roleCode;
     return Scaffold(
@@ -507,6 +531,18 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     );
   }
 
+  Widget _permissionScaffold(Widget body) => Scaffold(
+    appBar: AppBar(
+      leading: IconButton(
+        tooltip: 'Regresar',
+        onPressed: () => context.go('/'),
+        icon: const Icon(Icons.arrow_back),
+      ),
+      title: const Text('Órdenes a Vencer'),
+    ),
+    body: Center(child: body),
+  );
+
   Widget _filters(OrdenTrabajoPanelResponse data) {
     final allowedSucs = data.allowedSucs
         .map((value) => value.trim().toUpperCase())
@@ -599,10 +635,8 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
                     child: Text('BISELADO'),
                   ),
                 ],
-          onChanged: (value) => setState(
-            () => _tipo.text =
-                _roleTipo ?? (value ?? ''),
-          ),
+          onChanged: (value) =>
+              setState(() => _tipo.text = _roleTipo ?? (value ?? '')),
         ),
         _dropdownField(
           label: 'Laboratorio',
@@ -656,10 +690,7 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
               ..._roleAssignedOptions.map(
                 (option) => DropdownMenuItem<String>(
                   value: option.idopv.trim(),
-                  child: Text(
-                    option.label,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: Text(option.label, overflow: TextOverflow.ellipsis),
                 ),
               )
             else
@@ -1023,14 +1054,13 @@ class _OrdenesVencerPageState extends ConsumerState<OrdenesVencerPage> {
     );
   }
 
-  bool _hideDelayAndExcelForRole(String roleCode) =>
-      const {
-        'ANALISTA_ORD',
-        'ENC_MAQUILA',
-        'ENCARGADO_MAQUILA',
-        'ENC_BISEL',
-        'ENCARGADO_BISELADO',
-      }.contains(roleCode.trim().toUpperCase());
+  bool _hideDelayAndExcelForRole(String roleCode) => const {
+    'ANALISTA_ORD',
+    'ENC_MAQUILA',
+    'ENCARGADO_MAQUILA',
+    'ENC_BISEL',
+    'ENCARGADO_BISELADO',
+  }.contains(roleCode.trim().toUpperCase());
 
   double _columnWidth(String label) {
     switch (label) {

@@ -42,6 +42,7 @@ class _PagoDevolucionPageState extends ConsumerState<PagoDevolucionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canUpdate = ref.watch(devolucionesPuedeActualizarProvider).valueOrNull == true;
     final preview = _preview;
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
@@ -129,7 +130,7 @@ class _PagoDevolucionPageState extends ConsumerState<PagoDevolucionPage> {
                                   runSpacing: 8,
                                   children: [
                                     FilledButton.icon(
-                                      onPressed: (_submitting || _printEnabled)
+                                      onPressed: (!canUpdate || _submitting || _printEnabled)
                                           ? null
                                           : _finalizar,
                                       icon: _submitting
@@ -311,7 +312,7 @@ class _PagoDevolucionPageState extends ConsumerState<PagoDevolucionPage> {
         .trim()
         .toUpperCase();
     final mb51Listo = _isEstadoMb51Proces(estadoActual);
-    if (mb51Listo) {
+    if (mb51Listo || ref.read(devolucionesPuedeActualizarProvider).valueOrNull != true) {
       if (!mounted) return;
       ref.invalidate(devolucionesPanelProvider);
       context.go('/punto-venta/devoluciones');

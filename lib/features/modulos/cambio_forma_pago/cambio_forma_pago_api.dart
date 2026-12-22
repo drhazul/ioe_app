@@ -1,3 +1,4 @@
+import '../operador_caja.dart';
 import 'package:dio/dio.dart';
 
 import 'cambio_forma_pago_models.dart';
@@ -6,6 +7,18 @@ class CambioFormaPagoApi {
   CambioFormaPagoApi(this.dio);
 
   final Dio dio;
+
+  Future<Map<String, dynamic>> fetchAlcance() async {
+    final res = await dio.get('/formas-pago/cambios/alcance');
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Future<List<OperadorCaja>> fetchOperadores() async {
+    final res = await dio.get('/formas-pago/cambios/operadores');
+    return ((res.data as Map)['items'] as List)
+        .map((row) => OperadorCaja.fromJson(Map<String, dynamic>.from(row as Map)))
+        .toList();
+  }
 
   Future<CambioFormaPagoOverrideSession> authorizeSupervisor({
     required String pin,

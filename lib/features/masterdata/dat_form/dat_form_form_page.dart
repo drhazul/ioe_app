@@ -5,9 +5,10 @@ import 'package:go_router/go_router.dart';
 import 'dat_form_providers.dart';
 
 class DatFormFormPage extends ConsumerStatefulWidget {
-  const DatFormFormPage({super.key, this.idform});
+  const DatFormFormPage({super.key, this.idform, this.admin = false});
 
   final int? idform;
+  final bool admin;
 
   @override
   ConsumerState<DatFormFormPage> createState() => _DatFormFormPageState();
@@ -29,10 +30,21 @@ class _DatFormFormPageState extends ConsumerState<DatFormFormPage> {
   }
 
   Future<void> _bootstrap() async {
+    {
+      final permissions = await ref.read(
+        datFormAdminCrudPermissionProvider.future,
+      );
+      if (widget.idform == null
+          ? !permissions.canCreate
+          : !((!widget.admin || permissions.canRead) && permissions.canUpdate)) {
+        throw StateError('Sin permiso para esta operación');
+      }
+    }
     if (widget.idform == null) return;
-    final data = await ref
-        .read(datFormApiProvider)
-        .fetchDatForm(widget.idform!);
+    final api = ref.read(datFormApiProvider);
+    final data = widget.admin
+        ? await api.fetchAdminDatForm(widget.idform!)
+        : await api.fetchDatForm(widget.idform!);
     _aspelCtrl.text = data.aspel?.toString() ?? '';
     _formCtrl.text = data.form;
     _nomCtrl.text = data.nom;
@@ -68,22 +80,45 @@ class _DatFormFormPageState extends ConsumerState<DatFormFormPage> {
     };
 
     try {
+      {
+        ref.invalidate(datFormAdminCrudPermissionProvider);
+        final permissions = await ref.read(
+          datFormAdminCrudPermissionProvider.future,
+        );
+        if (widget.idform == null
+            ? !permissions.canCreate
+            : !permissions.canUpdate) {
+          throw StateError('Sin permiso para esta operación');
+        }
+      }
       if (widget.idform == null) {
-        await ref.read(datFormApiProvider).createDatForm(payload);
+        if (widget.admin) {
+          await ref.read(datFormApiProvider).createAdminDatForm(payload);
+        } else {
+          await ref.read(datFormApiProvider).createDatForm(payload);
+        }
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Forma de pago creada')));
       } else {
-        await ref
-            .read(datFormApiProvider)
-            .updateDatForm(widget.idform!, payload);
+        if (widget.admin) {
+          await ref
+              .read(datFormApiProvider)
+              .updateAdminDatForm(widget.idform!, payload);
+        } else {
+          await ref
+              .read(datFormApiProvider)
+              .updateDatForm(widget.idform!, payload);
+        }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Forma de pago actualizada')),
         );
       }
-      ref.invalidate(datFormListProvider);
+      ref.invalidate(
+        widget.admin ? adminDatFormListProvider : datFormListProvider,
+      );
       if (mounted) context.pop();
     } catch (e) {
       if (!mounted) return;

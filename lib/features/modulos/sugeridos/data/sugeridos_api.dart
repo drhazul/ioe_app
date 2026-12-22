@@ -1,3 +1,4 @@
+import '../../../masterdata/sucursales/sucursales_models.dart';
 import 'package:dio/dio.dart';
 
 import '../domain/sugeridos_models.dart';
@@ -177,6 +178,11 @@ class SugeridosApi {
     );
   }
 
+  Future<SucursalModel> fetchEntrega(String nped) async {
+    final response = await dio.get('/sugeridos/${Uri.encodeComponent(nped)}/entrega');
+    return SucursalModel.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
   Future<SugeridoOrdenModel> fetchOne(String nped) async {
     final res = await dio.get('/sugeridos/$nped');
     return SugeridoOrdenModel.fromJson(
@@ -249,8 +255,11 @@ class SugeridosApi {
     );
   }
 
-  Future<List<String>> sucursales() async {
-    final res = await dio.get('/sugeridos/catalogos/sucursales');
+  Future<List<String>> sucursales({bool ordenes = false}) async {
+    final res = await dio.get(
+      '/sugeridos/catalogos/sucursales',
+      queryParameters: ordenes ? {'ordenes': '1'} : null,
+    );
     final data = res.data;
     if (data is! List) return const [];
     return data

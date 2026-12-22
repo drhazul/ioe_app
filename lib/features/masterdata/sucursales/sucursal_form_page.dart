@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../modulos/reloj_checador/app/reloj_checador_app_providers.dart';
 import 'sucursales_providers.dart';
 
 class SucursalFormPage extends ConsumerStatefulWidget {
@@ -34,9 +33,15 @@ class _SucursalFormPageState extends ConsumerState<SucursalFormPage> {
 
   Future<void> _bootstrap() async {
     if (widget.suc == null) return;
+    final rights = await ref.read(sucursalesCrudPermissionProvider.future);
+    if (!mounted) return;
+    if (!rights.canRead || !rights.canUpdate) {
+      throw StateError('Se requiere lectura y actualización para editar la sucursal.');
+    }
     final data = await ref
         .read(sucursalesApiProvider)
         .fetchSucursal(widget.suc!);
+    if (!mounted) return;
     _sucCtrl.text = data.suc;
     _descCtrl.text = data.desc ?? '';
     _encarCtrl.text = data.encar ?? '';
@@ -60,6 +65,9 @@ class _SucursalFormPageState extends ConsumerState<SucursalFormPage> {
   }
 
   Future<void> _submit() async {
+    final permission = await ref.read(sucursalesCrudPermissionProvider.future);
+    if (widget.suc == null ? !permission.canCreate : !permission.canRead || !permission.canUpdate) return;
+    if (!mounted) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     final nav = Navigator.of(context);
@@ -96,8 +104,6 @@ class _SucursalFormPageState extends ConsumerState<SucursalFormPage> {
         }
       }
       ref.invalidate(sucursalesListProvider);
-      ref.invalidate(sucursalesCatalogProvider);
-      ref.invalidate(colaboradoresLiveProvider);
       if (!mounted) return;
       await Future<void>.delayed(const Duration(milliseconds: 50));
       if (!mounted) return;
@@ -120,6 +126,8 @@ class _SucursalFormPageState extends ConsumerState<SucursalFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permission = ref.watch(sucursalesCrudPermissionProvider).valueOrNull;
+    final canSave = widget.suc == null ? permission?.canCreate == true : permission?.canRead == true && permission?.canUpdate == true;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.suc == null ? 'Nueva sucursal' : 'Editar sucursal'),
@@ -204,7 +212,7 @@ class _SucursalFormPageState extends ConsumerState<SucursalFormPage> {
                             )
                           : const Icon(Icons.save),
                       label: Text(_saving ? 'Guardando...' : 'Guardar'),
-                      onPressed: _saving ? null : _submit,
+                      onPressed: _saving || !canSave ? null : _submit,
                     ),
                   ),
                 ],

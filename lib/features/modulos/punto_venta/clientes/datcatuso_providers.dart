@@ -8,7 +8,7 @@ final datCatUsoApiProvider = Provider<DatCatUsoApi>(
   (ref) => DatCatUsoApi(ref.read(dioProvider), ref.read(storageProvider)),
 );
 
-final datCatUsoListProvider = FutureProvider.autoDispose<List<DatCatUsoModel>>((ref) async {
+final datCatUsoListProvider = FutureProvider.autoDispose.family<List<DatCatUsoModel>, String>((ref, front) async {
   final api = ref.read(datCatUsoApiProvider);
-  return api.fetchUsos();
+  return api.fetchUsos(front);
 });

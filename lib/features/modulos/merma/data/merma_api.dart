@@ -19,6 +19,56 @@ class MermaApi {
     String? from,
     String? to,
   }) async {
+    final endpoint = consulta ? '/mermas/consulta' : '/mermas';
+    return _fetchMermasFromEndpoint(
+      endpoint: endpoint,
+      page: page,
+      limit: limit,
+      search: search,
+      docmer: docmer,
+      usuario: usuario,
+      suc: suc,
+      estatus: estatus,
+      from: from,
+      to: to,
+    );
+  }
+
+  Future<MermaPagedResult<MermaDocModel>> fetchAuditoriaPendientes({
+    int page = 1,
+    int limit = 50,
+    String? docmer,
+    String? usuario,
+    String? suc,
+    String? estatus,
+    String? from,
+    String? to,
+  }) {
+    return _fetchMermasFromEndpoint(
+      endpoint: '/mermas/auditoria/pendientes',
+      page: page,
+      limit: limit,
+      docmer: docmer,
+      usuario: usuario,
+      suc: suc,
+      estatus: estatus,
+      from: from,
+      to: to,
+    );
+  }
+
+  Future<MermaPagedResult<MermaDocModel>> _fetchMermasFromEndpoint({
+    required String endpoint,
+    required int page,
+    required int limit,
+    String? search,
+    String? docmer,
+    String? usuario,
+    String? suc,
+    String? estatus,
+    String? from,
+    String? to,
+  }) async {
     final query = <String, dynamic>{'page': page, 'limit': limit};
     if ((search ?? '').trim().isNotEmpty) query['search'] = search!.trim();
     if ((docmer ?? '').trim().isNotEmpty) query['docmer'] = docmer!.trim();
@@ -28,7 +78,6 @@ class MermaApi {
     if ((from ?? '').trim().isNotEmpty) query['from'] = from!.trim();
     if ((to ?? '').trim().isNotEmpty) query['to'] = to!.trim();
 
-    final endpoint = consulta ? '/mermas/consulta' : '/mermas';
     final res = await dio.get(endpoint, queryParameters: query);
     final data = res.data;
     if (data is! Map) {
@@ -252,8 +301,16 @@ class MermaApi {
         .toList();
   }
 
-  Future<List<String>> catalogSucursales() async {
-    final res = await dio.get('/mermas/catalogos/sucursales');
+  Future<List<String>> catalogSucursales({String? vista}) async {
+    final normalizedVista = vista?.trim().toLowerCase();
+    final query = switch (normalizedVista) {
+      'consulta' || 'auditoria' => {'vista': normalizedVista},
+      _ => null,
+    };
+    final res = await dio.get(
+      '/mermas/catalogos/sucursales',
+      queryParameters: query,
+    );
     final data = res.data;
     if (data is! List) return const [];
     return data
@@ -321,8 +378,15 @@ class MermaApi {
     return Map<String, dynamic>.from(res.data as Map);
   }
 
-  Future<Map<String, dynamic>> etiqueta(String docmer) async {
-    final res = await dio.get('/mermas/consulta/$docmer/etiqueta');
+  Future<Map<String, dynamic>> etiqueta(String docmer, {String? vista}) async {
+    final normalizedVista = vista?.trim().toLowerCase();
+    final query = normalizedVista == 'gestion'
+        ? {'vista': normalizedVista}
+        : null;
+    final res = await dio.get(
+      '/mermas/consulta/$docmer/etiqueta',
+      queryParameters: query,
+    );
     return Map<String, dynamic>.from(res.data as Map);
   }
 }

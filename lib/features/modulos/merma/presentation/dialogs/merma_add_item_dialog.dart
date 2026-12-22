@@ -15,6 +15,7 @@ import 'package:ioe_app/features/modulos/punto_venta/cotizaciones/detalle_cot/jr
 import 'package:ioe_app/features/modulos/punto_venta/cotizaciones/detalle_cot/jrq_models.dart';
 
 import '../../domain/merma_models.dart';
+import '../../providers/merma_provider.dart';
 
 class MermaAddItemDialog extends ConsumerStatefulWidget {
   const MermaAddItemDialog({
@@ -107,111 +108,111 @@ class _MermaAddItemDialogState extends ConsumerState<MermaAddItemDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-            TextField(
-              controller: _artCtrl,
-              decoration: InputDecoration(
-                labelText: 'Artículo',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: 'Buscar artículo',
-                  onPressed: _searchingArticulo
-                      ? null
-                      : _openBuscarArticuloDialog,
-                  icon: _searchingArticulo
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.search),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _ctdCtrl,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Cantidad',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<int>(
-              initialValue: selectedMotivo,
-              decoration: const InputDecoration(
-                labelText: 'Motivo',
-                border: OutlineInputBorder(),
-              ),
-              items: motivos
-                  .map(
-                    (m) => DropdownMenuItem(
-                      value: m.id,
-                      child: Text(
-                        '${m.id} - ${m.desc}${_readMotivoRequiresEvidence(m) ? ' (EVIDENCIA OBLIGATORIA)' : ''}',
-                      ),
+                TextField(
+                  controller: _artCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Artículo',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: 'Buscar artículo',
+                      onPressed: _searchingArticulo
+                          ? null
+                          : _openBuscarArticuloDialog,
+                      icon: _searchingArticulo
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.search),
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _motM = value),
-            ),
-            if (selectedMotivo != null) ...[
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  motivoRequiereEvidencia
-                      ? 'Este motivo requiere evidencia obligatoria.'
-                      : 'Este motivo no requiere evidencia obligatoria.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: motivoRequiereEvidencia
-                        ? Colors.red.shade700
-                        : Colors.green.shade700,
                   ),
                 ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: selectedArea,
-              hint: const Text('Seleccionar área'),
-              decoration: const InputDecoration(
-                labelText: 'Área responsable',
-                border: OutlineInputBorder(),
-              ),
-              items: areas
-                  .map(
-                    (a) => DropdownMenuItem<String>(
-                      value: a.desc,
-                      child: Text('${a.id} - ${a.desc}'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _ctdCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Cantidad',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: selectedMotivo,
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: motivos
+                      .map(
+                        (m) => DropdownMenuItem(
+                          value: m.id,
+                          child: Text(
+                            '${m.id} - ${m.desc}${_readMotivoRequiresEvidence(m) ? ' (EVIDENCIA OBLIGATORIA)' : ''}',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _motM = value),
+                ),
+                if (selectedMotivo != null) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      motivoRequiereEvidencia
+                          ? 'Este motivo requiere evidencia obligatoria.'
+                          : 'Este motivo no requiere evidencia obligatoria.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: motivoRequiereEvidencia
+                            ? Colors.red.shade700
+                            : Colors.green.shade700,
+                      ),
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _areaM = value?.trim()),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _respCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Responsable (persona)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _obsCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Observaciones',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildEvidenceInput(context),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedArea,
+                  hint: const Text('Seleccionar área'),
+                  decoration: const InputDecoration(
+                    labelText: 'Área responsable',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: areas
+                      .map(
+                        (a) => DropdownMenuItem<String>(
+                          value: a.desc,
+                          child: Text('${a.id} - ${a.desc}'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _areaM = value?.trim()),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _respCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Responsable (persona)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _obsCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Observaciones',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildEvidenceInput(context),
               ],
             ),
           ),
@@ -575,8 +576,8 @@ class _MermaAddItemDialogState extends ConsumerState<MermaAddItemDialog> {
     final sphCtrl = TextEditingController();
     final cylCtrl = TextEditingController();
     final adicCtrl = TextEditingController();
-    final datArtApi = ref.read(datArtApiProvider);
-    final jrqApi = JrqApi(ref.read(dioProvider));
+    final datArtApi = ref.read(datArtConsumerApiProvider('DAT_JAA_MERM'));
+    final jrqApi = JrqApi(ref.read(dioProvider), front: 'DAT_JAA_MERM');
 
     var searchBy = 'DES';
     var loadingResults = false;
@@ -829,6 +830,9 @@ class _MermaAddItemDialogState extends ConsumerState<MermaAddItemDialog> {
       });
 
       try {
+        await requireMermaAccess(
+          ref.read(mermaDatArtCrudPermissionProvider.future),
+        );
         final found = await datArtApi.fetchArticulos(
           suc: suc,
           sucExact: true,

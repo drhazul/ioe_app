@@ -1,5 +1,9 @@
 # IOE App
 
+## Editor de jerarquías JRQ — desarrollo local
+
+La ruta `/catalogo/jerarquias`, disponible desde DAT_ART, administra seis contenedores con búsqueda, filtro de padre, paginación, exportación y plantilla. La previsualización y aplicación se hacen por hoja; el API controla R/C/U. La pantalla no ofrece borrado ni edición individual. El acceso usa `DAT_JAA_CAT`/`jrq`; no aplica permiso de sucursal porque los seis maestros son globales. UAT física pendiente. Ver [plan](../../docs/jerarquias_jrq/PLAN.md), [seguimiento](../../docs/jerarquias_jrq/SEGUIMIENTO.md) e [inventario BD](../../docs/jerarquias_jrq/INVENTARIO_BD.md).
+
 ## Gestión de crédito / clientes (2026-11-07)
 
 El módulo `GES_CRED` abre mantenimiento de clientes con `L_CRED` editable; `FACTURA_MTTOCLIENTE` conserva la misma pantalla sin ese campo. La API verifica acceso a `GES_CRED` antes de modificar el límite y conserva las reglas existentes de sucursales.
@@ -182,12 +186,10 @@ Un mosaico necesita tres cosas, y si falta una no aparece o no navega: renglón 
 - `test/`: pruebas de widget.
 
 ## Documentación por módulos
-- Faltantes y Sobrantes: `docs/modules/faltantes_sobrantes/README.md` (instrucciones: `docs/modules/faltantes_sobrantes/AGENTS.md`)
 - Base de módulos: `docs/modules/base_modulos/README.md` (instrucciones: `docs/modules/base_modulos/AGENTS.md`)
 - Core y seguridad: `docs/modules/core_seguridad/README.md` (instrucciones: `docs/modules/core_seguridad/AGENTS.md`)
 - Punto de venta: `docs/modules/punto_venta/README.md` (instrucciones: `docs/modules/punto_venta/AGENTS.md`)
 - Ordenes de trabajo: `docs/modules/ordenes_trabajo/README.md` (instrucciones: `docs/modules/ordenes_trabajo/AGENTS.md`)
-- Reloj checador: `docs/modules/reloj_checador/README.md` (instrucciones: `docs/modules/reloj_checador/AGENTS.md`)
 - Inventarios: `docs/modules/inventarios/README.md` (instrucciones: `docs/modules/inventarios/AGENTS.md`)
 
 ## Tecnologias
@@ -267,3 +269,29 @@ Contrato comercial y guardia global activos. CT/SQL/API/App operan CDMX; migraci
 ## Tiempo de espera de sesión — preproducción (2026-12-08)
 
 Tiempo de espera de sesión integrado en fuente local de preproducción: administrador roleId 0 configura política Global; actividad y cierre coordinados con API. Requiere API y esquema compatibles; validación integrada y UAT pendientes.
+
+
+## Ventas: acceso y validación local (2026-12-11)
+
+Ventas: providers, búsquedas y exportaciones exigen R efectiva del par `MOD_VENTAS`/`MOD_VENTAS` antes de llamar la API. Guardar porcentajes exige R+U y conserva además la autorización de negocio `puedeModificarPorcentajes` devuelta por API. La selección de sucursales continúa usando el listado autorizado de API; porcentajes guardados se sincronizan al recibir proyección. Pruebas locales; UAT física fuera del porcentaje y de la lista de pendientes por instrucción del titular.
+
+
+## Material de Flutter (2026-12-11)
+
+Home, router y ventas usan `package:flutter/material.dart`, compatible con las localizaciones y temas de `MaterialApp`; no mezclar con widgets de `material_ui`. Validación local con prueba de widget y hot reload; UAT de ventas pendiente.
+
+## Permisos CRUD por Grupo Front (2026-12-19)
+
+En Grupos (Front), Flutter carga la matriz completa mediante GET `/access/grupos-front/:id/permisos-crud` y guarda la configuración de un Front mediante PUT `/access/grupos-front/:id/permisos-crud-front`, enviando `expectedPermisos` como snapshot de concurrencia. La UI no pide elegir Backends: API usa el catálogo canónico Front→Backend, expande el cambio a todos sus módulos Backend y aplica a todos la unión máxima R/C/U/D existente y solicitada. `USR_MOD_SUC` continúa gobernando solo alcance de sucursales.
+
+El editor explica por qué Guardar queda bloqueado cuando el Front no tiene mapa canónico o contiene relaciones Backend inactivas/ambiguas o grants obsoletos; esas relaciones se corrigen en el catálogo de API. Si los grants activos difieren, los flags permanecen visibles para restaurar la unión máxima y Guardar no permite quitar banderas necesarias antes de aplicar la misma configuración a todos los Backends.
+
+El PUT legado `/access/grupos-front/:id/permisos-crud` sigue disponible solo para compatibilidad; exige snapshot completo y relaciones canónicas. No se hallaron escritores Flutter locales hacia ese PUT; consumidores externos no están inventariados. La integración del resolver CRUD en operaciones se hace por módulo, no implica habilitación automática global. Sin UAT ni despliegue.
+
+## Auth y Usuarios — corte local (2026-12-13)
+
+La UI conserva el contrato de cambio de contraseña y administración de usuarios. API redacta `currentPassword/newPassword` en la auditoría global; prueba unitaria y build pasaron, sin lectura de DB. No se modificó la UI. Alta/edición de usuarios Cajas conserva la sincronización comercial `PV_OPV`; API ya no encola sincronización biométrica desde estos formularios.
+
+## CRUD Front y sucursal — Conteos/Inventarios (2026-12-18)
+
+Inventarios consulta banderas por pareja Front `DAT_JAA_ALM` y Backend (`conteos`, `datcontctrl`, `datdetsvr`) y muestra acciones según R/C/U/D. Lista y formularios usan sucursales UMS; solo `accesoTotal` explícito permite elegir sucursales globalmente. Capturas conserva permisos y sucursales independientes `DAT_CONT_CAPTURA`/`capturas`. El detalle muestra sincronización solo con U en Conteos y R en Capturas. API rechaza igualmente cualquier petición no autorizada. Flutter 49/49 y Dart analyze sin incidencias después del gate final; Flutter web sirve en `127.0.0.1:64002`, con API local 3000. Vista autenticada y UAT aún pendientes.

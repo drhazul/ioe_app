@@ -1,3 +1,4 @@
+import '../../operador_caja.dart';
 import 'package:dio/dio.dart';
 
 import 'cotizaciones_models.dart';
@@ -6,6 +7,18 @@ class CotizacionesApi {
   CotizacionesApi(this.dio);
 
   final Dio dio;
+
+  Future<Map<String, dynamic>> fetchAlcance() async {
+    final res = await dio.get('/pvctrfolasvr/alcance');
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Future<List<OperadorCaja>> fetchOperadores() async {
+    final res = await dio.get('/pvctrfolasvr/operadores');
+    return ((res.data as Map)['items'] as List)
+        .map((row) => OperadorCaja.fromJson(Map<String, dynamic>.from(row as Map)))
+        .toList();
+  }
 
   Future<List<PvCtrFolAsvrModel>> fetchCotizaciones({
     String? suc,

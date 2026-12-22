@@ -42,7 +42,8 @@ class _MermaConsultaPageState extends ConsumerState<MermaConsultaPage> {
   @override
   Widget build(BuildContext context) {
     final sucursales =
-        ref.watch(mermaSucursalesProvider).valueOrNull ?? const <String>[];
+        ref.watch(mermaSucursalesProvider('consulta')).valueOrNull ??
+        const <String>[];
     final asyncRows = _hasAppliedFilters
         ? ref.watch(mermaConsultaProvider(_filters))
         : null;

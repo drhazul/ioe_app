@@ -1,3 +1,5 @@
+import '../features/masterdata/access/access_policy.dart';
+import 'facturacion_routes.dart';
 import 'env.dart';
 import 'dart:async';
 
@@ -5,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'auth/role_ids.dart';
 import '../features/login/login_page.dart';
 import '../features/login/force_change_password_page.dart';
 import '../features/home/home_page.dart';
@@ -15,7 +16,6 @@ import '../features/masterdata/masterdata_page.dart';
 import '../features/masterdata/access/access_page.dart';
 import '../features/masterdata/access/modulos_backend_page.dart';
 import '../features/masterdata/access/grupos_backend_page.dart';
-import '../features/masterdata/access/permisos_rol_backend_page.dart';
 import '../features/masterdata/access/grupos_front_page.dart';
 import '../features/masterdata/access/enrolamiento_front_page.dart';
 import '../features/masterdata/access/enrolamiento_front_usuario_page.dart';
@@ -31,14 +31,14 @@ import '../features/masterdata/empresas/empresas_page.dart';
 import '../features/masterdata/empresas/empresa_configuracion_page.dart';
 import '../features/masterdata/empresas/empresa_form_page.dart';
 import '../features/masterdata/empresas/entidades_fiscales_page.dart';
-import '../features/masterdata/sucursales/sucursales_page.dart';
-import '../features/masterdata/sucursales/sucursal_form_page.dart';
 import '../features/masterdata/datmodulos/datmodulos_page.dart';
 import '../features/masterdata/datmodulos/datmodulo_form_page.dart';
 import '../features/masterdata/access_reg_suc/access_reg_suc_page.dart';
 import '../features/masterdata/access_reg_suc/access_reg_suc_form_page.dart';
 import '../features/masterdata/cat_ctas/presentation/cat_ctas_list_page.dart';
 import '../features/masterdata/cat_ctas/presentation/cat_ctas_form_page.dart';
+import '../features/masterdata/ord_flujo_vis/ord_flujo_vis_page.dart';
+import '../features/masterdata/ord_flujo_vis/ord_flujo_vis_form_page.dart';
 import '../features/masterdata/dat_form/dat_form_page.dart';
 import '../features/masterdata/dat_form/dat_form_form_page.dart';
 import '../features/masterdata/datos_maestros/datos_maestros_screen.dart';
@@ -49,6 +49,7 @@ import '../features/modulos/inventarios/inventario_det_page.dart';
 import '../features/modulos/inventarios/captura/captura_page.dart';
 import '../features/modulos/inventarios/captura/detalle_captura_page.dart';
 import '../features/modulos/catalogo/datart_page.dart';
+import '../features/modulos/catalogo/jerarquias/jrq_page.dart';
 import '../features/modulos/mb51/mb51_consultas_page.dart';
 import '../features/modulos/mb51/mb51_resultados_page.dart';
 import '../features/modulos/mb51/mb51_models.dart';
@@ -66,9 +67,6 @@ import '../features/modulos/cambio_forma_pago/cambio_forma_pago_panel_page.dart'
 import '../features/modulos/retiros/retiros_panel_page.dart';
 import '../features/modulos/retiros/retiro_detalle_page.dart';
 import '../features/modulos/retiros/retiro_efectivo_page.dart';
-import '../features/modulos/reloj_checador/app/reloj_checador_app_page.dart';
-import '../features/modulos/reloj_checador/app/confirmacion_marcaje_page.dart';
-import '../features/modulos/reloj_checador/consultas/reloj_checador_consultas_page.dart';
 import '../features/modulos/taller/ordenes_trabajo/ordenes_trabajo_action_page.dart';
 import '../features/modulos/taller/ordenes_trabajo/ordenes_trabajo_models.dart';
 import '../features/modulos/taller/ordenes_trabajo/ordenes_trabajo_page.dart';
@@ -110,13 +108,23 @@ import '../features/modulos/merma/presentation/pages/merma_reportes_page.dart';
 import '../features/modulos/transferencias/presentation/pages/transferencia_detail_page.dart';
 import '../features/modulos/transferencias/presentation/pages/transferencias_page.dart';
 import '../features/modulos/transferencias/presentation/pages/transferencias_reportes_page.dart';
+import '../features/modulos/traspasos_almacenes/presentation/pages/traspasos_almacenes_page.dart';
 import '../features/modulos/sugeridos/presentation/pages/ordenes_compra_page.dart';
 import '../features/modulos/sugeridos/presentation/pages/sugeridos_page.dart';
 import '../features/modulos/recepciones/presentation/pages/recepciones_page.dart';
 import '../features/modulos/recepciones/presentation/pages/recepcion_detail_page.dart';
 import '../features/modulos/devoluciones_proveedor/presentation/pages/devoluciones_proveedor_page.dart';
 import '../features/modulos/devoluciones_proveedor/presentation/pages/devolucion_proveedor_detail_page.dart';
-import '../features/modulos/faltantes_sobrantes/fys_report_page.dart';
+import '../features/modulos/ventas/ventas_read_gate.dart';
+import '../features/modulos/ventas/ventas_page.dart';
+import '../features/modulos/ventas/ventas_clientes_page.dart';
+import '../features/modulos/ventas/ventas_cliente_analisis_page.dart';
+import '../features/modulos/ventas/ventas_models.dart';
+import '../features/modulos/ventas/ventas_productos_clientes_page.dart';
+import '../features/modulos/ventas/ventas_rendimiento_productos_page.dart';
+import '../features/modulos/ventas/ventas_proyeccion_page.dart';
+import '../features/modulos/ventas/ventas_riesgo_clientes_page.dart';
+import 'sucursales_admin_routes.dart';
 
 import 'auth/auth_controller.dart';
 
@@ -128,44 +136,58 @@ final routerProvider = Provider<GoRouter>((ref) {
   List<GoRoute> accessRoutes() => [
     GoRoute(
       path: 'modulos-back',
-      builder: (c, s) => const ModulosBackendPage(),
+      builder: (c, s) => const AccessConfigPage(ModulosBackendPage()),
     ),
-    GoRoute(path: 'grupos-back', builder: (c, s) => const GruposBackendPage()),
     GoRoute(
-      path: 'permisos-rol-back',
-      builder: (c, s) => const PermisosRolBackendPage(),
+      path: 'grupos-back',
+      builder: (c, s) => const AccessConfigPage(GruposBackendPage()),
     ),
     GoRoute(
       path: 'mod-front',
-      builder: (c, s) =>
-          const DatmodulosPage(baseRoute: '/masterdata/access/mod-front'),
+      builder: (c, s) => const AccessConfigPage(
+        DatmodulosPage(baseRoute: '/masterdata/access/mod-front'),
+      ),
       routes: [
-        GoRoute(path: 'new', builder: (c, s) => const DatModuloFormPage()),
+        GoRoute(
+          path: 'new',
+          builder: (c, s) =>
+              const AccessConfigPage(DatModuloFormPage(), write: true),
+        ),
         GoRoute(
           path: ':modulo',
-          builder: (c, s) =>
-              DatModuloFormPage(modulo: s.pathParameters['modulo']),
+          builder: (c, s) => AccessConfigPage(
+            DatModuloFormPage(modulo: s.pathParameters['modulo']),
+            write: true,
+          ),
         ),
       ],
     ),
-    GoRoute(path: 'grupos-front', builder: (c, s) => const GruposFrontPage()),
+    GoRoute(
+      path: 'grupos-front',
+      builder: (c, s) => const AccessConfigPage(GruposFrontPage()),
+    ),
     GoRoute(
       path: 'enrolamiento-front',
-      builder: (c, s) => const EnrolamientoFrontPage(),
+      builder: (c, s) => const AccessConfigPage(EnrolamientoFrontPage()),
     ),
     GoRoute(
       path: 'enrolamiento-front-usr',
-      builder: (c, s) => const EnrolamientoFrontUsuarioPage(),
+      builder: (c, s) => const AccessConfigPage(EnrolamientoFrontUsuarioPage()),
     ),
     GoRoute(
       path: 'suc-colab-acceso',
-      builder: (c, s) => const SucColabAccesoPage(),
+      builder: (c, s) => const TotalAccessPage(SucColabAccesoPage()),
       routes: [
-        GoRoute(path: 'new', builder: (c, s) => const SucColabAccesoFormPage()),
+        GoRoute(
+          path: 'new',
+          builder: (c, s) => const TotalAccessPage(SucColabAccesoFormPage()),
+        ),
         GoRoute(
           path: ':id',
-          builder: (c, s) => SucColabAccesoFormPage(
-            id: int.tryParse(s.pathParameters['id'] ?? ''),
+          builder: (c, s) => TotalAccessPage(
+            SucColabAccesoFormPage(
+              id: int.tryParse(s.pathParameters['id'] ?? ''),
+            ),
           ),
         ),
       ],
@@ -194,31 +216,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (_isFacturacionRoute(state.matchedLocation)) {
-        final isAdmin =
-            (auth.roleId ?? 0) == 1 ||
-            (auth.username ?? '').trim().toUpperCase() == 'ADMIN';
-        final isCorreoRoute =
-            state.matchedLocation == '/facturacion/correo' ||
-            state.matchedLocation.startsWith('/facturacion/correo/');
-        final hasCorreoRole = auth.roleId == facturacionTiendasRoleId;
-        if (!isAdmin && !(isCorreoRoute && hasCorreoRole)) {
-          if (homeModulesAsync.isLoading) return null;
-          if (homeModulesAsync.hasError) return '/';
-          final modules =
-              homeModulesAsync.asData?.value.modulos ?? const <HomeModule>[];
-          if (!_hasFacturacionRouteAccess(state.matchedLocation, modules)) {
-            return '/';
-          }
+        if (homeModulesAsync.isLoading) return null;
+        if (homeModulesAsync.hasError) return '/';
+        final modules =
+            homeModulesAsync.asData?.value.modulos ?? const <HomeModule>[];
+        if (!hasFacturacionRouteAccess(state.matchedLocation, modules)) {
+          return '/';
         }
       }
 
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/faltantes-sobrantes/reporte-faltantes',
-        builder: (c, s) => const FysReportPage(),
-      ),
       GoRoute(path: '/login', builder: (c, s) => const LoginPage()),
       GoRoute(
         path: '/auth/change-password',
@@ -234,34 +243,44 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: 'access',
-                builder: (c, s) => const AccessPage(),
+                builder: (c, s) => const AccessConfigPage(AccessPage()),
                 routes: accessRoutes(),
               ),
               GoRoute(
                 path: 'roles',
-                builder: (c, s) => const RolesPage(),
+                builder: (c, s) => const TotalAccessPage(RolesPage()),
                 routes: [
-                  GoRoute(path: 'new', builder: (c, s) => const RoleFormPage()),
+                  GoRoute(
+                    path: 'new',
+                    builder: (c, s) => const TotalAccessPage(RoleFormPage()),
+                  ),
                   GoRoute(
                     path: ':id',
-                    builder: (c, s) => RoleFormPage(
-                      roleId: int.tryParse(s.pathParameters['id'] ?? ''),
+                    builder: (c, s) => TotalAccessPage(
+                      RoleFormPage(
+                        roleId: int.tryParse(s.pathParameters['id'] ?? ''),
+                      ),
                     ),
                   ),
                 ],
               ),
               GoRoute(
                 path: 'datmodulos',
-                builder: (c, s) => const DatmodulosPage(),
+                builder: (c, s) => const AccessConfigPage(DatmodulosPage()),
                 routes: [
                   GoRoute(
                     path: 'new',
-                    builder: (c, s) => const DatModuloFormPage(),
+                    builder: (c, s) => const AccessConfigPage(
+                      DatModuloFormPage(),
+                      write: true,
+                    ),
                   ),
                   GoRoute(
                     path: ':modulo',
-                    builder: (c, s) =>
-                        DatModuloFormPage(modulo: s.pathParameters['modulo']),
+                    builder: (c, s) => AccessConfigPage(
+                      DatModuloFormPage(modulo: s.pathParameters['modulo']),
+                      write: true,
+                    ),
                   ),
                 ],
               ),
@@ -283,54 +302,65 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: 'users',
-                builder: (c, s) => const UsersPage(),
+                builder: (c, s) => const TotalAccessPage(UsersPage()),
                 routes: [
-                  GoRoute(path: 'new', builder: (c, s) => const UserFormPage()),
+                  GoRoute(
+                    path: 'new',
+                    builder: (c, s) => const TotalAccessPage(UserFormPage()),
+                  ),
                   GoRoute(
                     path: ':id',
-                    builder: (c, s) => UserFormPage(
-                      userId: int.tryParse(s.pathParameters['id'] ?? ''),
+                    builder: (c, s) => TotalAccessPage(
+                      UserFormPage(
+                        userId: int.tryParse(s.pathParameters['id'] ?? ''),
+                      ),
                     ),
                   ),
                 ],
               ),
               GoRoute(
                 path: 'empresas',
-                builder: (c, s) => const EmpresasPage(),
+                builder: (c, s) => const TotalAccessPage(EmpresasPage()),
                 routes: [
                   GoRoute(
                     path: ':id/configuracion',
-                    redirect: (c, s) =>
-                        auth.roleId == 1 ? null : '/masterdata/empresas',
-                    builder: (c, s) => EmpresaConfiguracionPage(
-                      idempresa:
-                          int.tryParse(s.pathParameters['id'] ?? '') ?? 0,
+                    builder: (c, s) => TotalAccessPage(
+                      EmpresaConfiguracionPage(
+                        idempresa:
+                            int.tryParse(s.pathParameters['id'] ?? '') ?? 0,
+                      ),
                     ),
                   ),
                   GoRoute(
                     path: 'new',
-                    builder: (c, s) => const EmpresaFormPage(),
+                    builder: (c, s) => const TotalAccessPage(EmpresaFormPage()),
                   ),
                   GoRoute(
                     path: ':id',
-                    builder: (c, s) => EmpresaFormPage(
-                      idempresa: int.tryParse(s.pathParameters['id'] ?? ''),
+                    builder: (c, s) => TotalAccessPage(
+                      EmpresaFormPage(
+                        idempresa: int.tryParse(s.pathParameters['id'] ?? ''),
+                      ),
                     ),
                   ),
                 ],
               ),
               GoRoute(
                 path: 'entidades-fiscales',
-                redirect: (c, s) => Env.developmentBusinessEnabled && auth.roleId == 1 ? null : '/masterdata',
+                redirect: (c, s) =>
+                    !Env.developmentBusinessEnabled ? '/masterdata' : null,
                 builder: (c, s) => const EntidadesFiscalesPage(),
               ),
               GoRoute(
                 path: 'access-reg-suc',
-                builder: (c, s) => const AccessRegSucPage(),
+                builder: (c, s) => const AccessConfigPage(AccessRegSucPage()),
                 routes: [
                   GoRoute(
                     path: 'new',
-                    builder: (c, s) => const AccessRegSucFormPage(),
+                    builder: (c, s) => const AccessConfigPage(
+                      AccessRegSucFormPage(),
+                      write: true,
+                    ),
                   ),
                   GoRoute(
                     path: ':modulo/:usuario/:suc',
@@ -338,94 +368,134 @@ final routerProvider = Provider<GoRouter>((ref) {
                       final rawModulo = s.pathParameters['modulo'];
                       final rawUsuario = s.pathParameters['usuario'];
                       final rawSuc = s.pathParameters['suc'];
-                      return AccessRegSucFormPage(
-                        modulo: rawModulo == null
-                            ? null
-                            : Uri.decodeComponent(rawModulo),
-                        usuario: rawUsuario == null
-                            ? null
-                            : Uri.decodeComponent(rawUsuario),
-                        suc: rawSuc == null
-                            ? null
-                            : Uri.decodeComponent(rawSuc),
+                      return AccessConfigPage(
+                        AccessRegSucFormPage(
+                          modulo: rawModulo == null
+                              ? null
+                              : Uri.decodeComponent(rawModulo),
+                          usuario: rawUsuario == null
+                              ? null
+                              : Uri.decodeComponent(rawUsuario),
+                          suc: rawSuc == null
+                              ? null
+                              : Uri.decodeComponent(rawSuc),
+                        ),
+                        write: true,
                       );
                     },
                   ),
                 ],
               ),
+              ...sucursalesAdminRoutes(),
               GoRoute(
-                path: 'sucursales',
-                builder: (c, s) => const SucursalesPage(
-                  embedded: false,
-                  allowConfiguration: true,
-                ),
+                path: 'puestos',
+                builder: (c, s) => const TotalAccessPage(RolesPage()),
                 routes: [
                   GoRoute(
                     path: 'new',
-                    builder: (c, s) => const SucursalFormPage(),
+                    builder: (c, s) => const TotalAccessPage(RoleFormPage()),
                   ),
                   GoRoute(
-                    path: ':suc',
-                    builder: (c, s) =>
-                        SucursalFormPage(suc: s.pathParameters['suc']),
+                    path: ':id',
+                    builder: (c, s) => TotalAccessPage(
+                      RoleFormPage(
+                        roleId: int.tryParse(s.pathParameters['id'] ?? ''),
+                      ),
+                    ),
                   ),
                 ],
               ),
               GoRoute(
-                path: 'puestos',
-                builder: (c, s) => const RolesPage(),
+                path: 'ord-flujo-vis',
+                builder: (c, s) => const TotalAccessPage(OrdFlujoVisPage()),
                 routes: [
-                  GoRoute(path: 'new', builder: (c, s) => const RoleFormPage()),
+                  GoRoute(
+                    path: 'new',
+                    builder: (c, s) =>
+                        const TotalAccessPage(OrdFlujoVisFormPage()),
+                  ),
                   GoRoute(
                     path: ':id',
-                    builder: (c, s) => RoleFormPage(
-                      roleId: int.tryParse(s.pathParameters['id'] ?? ''),
+                    redirect: (c, s) =>
+                        (int.tryParse(s.pathParameters['id']!) ?? 0) > 0
+                        ? null
+                        : '/masterdata/ord-flujo-vis',
+                    builder: (c, s) => TotalAccessPage(
+                      OrdFlujoVisFormPage(
+                        id: int.parse(s.pathParameters['id']!),
+                      ),
                     ),
                   ),
                 ],
               ),
               GoRoute(
                 path: 'cat-ctas',
-                builder: (c, s) => const CatCtasListPage(),
+                builder: (c, s) => const TotalAccessPage(CatCtasListPage()),
                 routes: [
                   GoRoute(
                     path: 'new',
-                    builder: (c, s) => const CatCtasFormPage(),
+                    builder: (c, s) => const TotalAccessPage(CatCtasFormPage()),
                   ),
                   GoRoute(
                     path: ':cta',
-                    builder: (c, s) => CatCtasFormPage(
-                      cta: s.pathParameters['cta'] == null
-                          ? null
-                          : Uri.decodeComponent(s.pathParameters['cta']!),
+                    builder: (c, s) => TotalAccessPage(
+                      CatCtasFormPage(
+                        cta: s.pathParameters['cta'] == null
+                            ? null
+                            : Uri.decodeComponent(s.pathParameters['cta']!),
+                      ),
                     ),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'dat-form-admin',
+                builder: (c, s) =>
+                    const TotalAccessPage(DatFormPage(admin: true)),
+                routes: [
+                  GoRoute(
+                    path: 'new',
+                    builder: (c, s) => const DatFormFormPage(admin: true),
+                  ),
+                  GoRoute(
+                    path: ':id',
+                    builder: (c, s) {
+                      final id = int.tryParse(s.pathParameters['id'] ?? '');
+                      if (id == null || id <= 0) {
+                        return const Scaffold(
+                          body: Center(
+                            child: Text(
+                              'Identificador de forma de pago inválido.',
+                            ),
+                          ),
+                        );
+                      }
+                      return DatFormFormPage(admin: true, idform: id);
+                    },
                   ),
                 ],
               ),
               GoRoute(
                 path: 'dat-form',
-                builder: (c, s) => const DatFormPage(),
+                builder: (c, s) => const TotalAccessPage(DatFormPage()),
                 routes: [
                   GoRoute(
-                    path: 'new',
-                    builder: (c, s) => const DatFormFormPage(),
-                  ),
-                  GoRoute(
                     path: ':id',
-                    builder: (c, s) => DatFormFormPage(
-                      idform: int.tryParse(s.pathParameters['id'] ?? ''),
-                    ),
+                    redirect: (c, s) =>
+                        '/masterdata/dat-form-admin/${Uri.encodeComponent(s.pathParameters['id']!)}',
                   ),
                 ],
               ),
               GoRoute(
                 path: 'datos-maestros',
-                builder: (c, s) => const DatosMaestrosScreen(),
+                builder: (c, s) => const TotalAccessPage(
+                  DatosMaestrosScreen(),
+                ),
               ),
               GoRoute(
                 path: 'parametros',
-                redirect: (c, s) => auth.isAdmin ? null : '/masterdata',
-                builder: (c, s) => const SessionTimeoutPage(),
+                builder: (c, s) =>
+                    const AdminCapabilityPage(SessionTimeoutPage()),
               ),
             ],
           ),
@@ -507,7 +577,13 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          GoRoute(path: 'catalogo', builder: (c, s) => const DatArtPage()),
+          GoRoute(
+            path: 'catalogo',
+            builder: (c, s) => const DatArtPage(),
+            routes: [
+              GoRoute(path: 'jerarquias', builder: (c, s) => const JrqPage()),
+            ],
+          ),
           GoRoute(
             path: 'mb51',
             builder: (c, s) => const Mb51ConsultasPage(),
@@ -655,6 +731,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (c, s) => const MermaReportesPage(),
           ),
           GoRoute(
+            path: 'modulos/traspasos-almacenes',
+            builder: (c, s) => const TraspasosAlmacenesPage(),
+          ),
+          GoRoute(
             path: 'modulos/transferencias',
             builder: (c, s) => const TransferenciasPage(),
             routes: [
@@ -707,6 +787,68 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (c, s) => DevolucionProveedorDetailPage(
                   doc: s.pathParameters['doc'] ?? '',
                 ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'modulos/ventas',
+            builder: (c, s) => const VentasReadGate(child: VentasPage()),
+            routes: [
+              GoRoute(
+                path: 'clientes',
+                builder: (c, s) =>
+                    const VentasReadGate(child: VentasClientesPage()),
+              ),
+              GoRoute(
+                path: 'clientes/analisis/:clienteId',
+                builder: (c, s) => VentasReadGate(
+                  child: VentasClienteAnalisisPage(
+                    clienteId: s.pathParameters['clienteId'] ?? '',
+                    cliente: s.uri.queryParameters['cliente'] ?? 'Cliente',
+                    filtros: VentasFiltros(
+                      desde:
+                          DateTime.tryParse(
+                            s.uri.queryParameters['desde'] ?? '',
+                          ) ??
+                          DateTime(DateTime.now().year, 1, 1),
+                      hasta:
+                          DateTime.tryParse(
+                            s.uri.queryParameters['hasta'] ?? '',
+                          ) ??
+                          DateTime.now(),
+                      suc: s.uri.queryParameters['suc'] ?? '',
+                      producto: s.uri.queryParameters['producto'] ?? '',
+                      productoId: s.uri.queryParameters['productoId'] ?? '',
+                      granularidad:
+                          s.uri.queryParameters['granularidad'] ?? 'ANUAL',
+                      compararAnios:
+                          s.uri.queryParameters['compararAnios'] ?? '',
+                      periodos: s.uri.queryParameters['periodos'] ?? '',
+                      excluirMeses: s.uri.queryParameters['excluirMeses'] ?? '',
+                    ),
+                  ),
+                ),
+              ),
+              GoRoute(
+                path: 'productos',
+                builder: (c, s) =>
+                    const VentasReadGate(child: VentasProductosClientesPage()),
+              ),
+              GoRoute(
+                path: 'riesgo-clientes',
+                builder: (c, s) =>
+                    const VentasReadGate(child: VentasRiesgoClientesPage()),
+              ),
+              GoRoute(
+                path: 'rendimiento-productos',
+                builder: (c, s) => const VentasReadGate(
+                  child: VentasRendimientoProductosPage(),
+                ),
+              ),
+              GoRoute(
+                path: 'proyeccion',
+                builder: (c, s) =>
+                    const VentasReadGate(child: VentasProyeccionPage()),
               ),
             ],
           ),
@@ -827,67 +969,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'punto-de-venta',
             builder: (c, s) => const PuntoVentaHomePage(),
           ),
-          GoRoute(path: 'proveedores', builder: (c, s) => const DatFormPage()),
-          GoRoute(
-            path: 'reloj-checador/app',
-            builder: (c, s) => const RelojChecadorAppPage(initialSection: ''),
-          ),
-          GoRoute(
-            path: 'reloj-checador',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'marcaje'),
-          ),
-          GoRoute(
-            path: 'reloj-checador/admin',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'colaboradores'),
-          ),
-          GoRoute(
-            path: 'marcaje',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'marcaje'),
-          ),
-          GoRoute(
-            path: 'confirmacion-marcaje',
-            builder: (c, s) {
-              final colaborador = s.extra as Colaborador;
-              return ConfirmacionMarcajePage(colaborador: colaborador);
-            },
-          ),
-          GoRoute(
-            path: 'sucursales',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'sucursales'),
-          ),
-          GoRoute(
-            path: 'colaboradores',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'colaboradores'),
-          ),
-          GoRoute(
-            path: 'horarios',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'horarios'),
-          ),
-          GoRoute(
-            path: 'incidencias',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'incidencias'),
-          ),
-          GoRoute(
-            path: 'reporte',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'reporte'),
-          ),
-          GoRoute(
-            path: 'auto-servicio',
-            builder: (c, s) =>
-                const RelojChecadorAppPage(initialSection: 'auto-servicio'),
-          ),
-          GoRoute(
-            path: 'reloj-checador/consultas',
-            builder: (c, s) => const RelojChecadorConsultasPage(),
-          ),
+          GoRoute(path: 'proveedores', redirect: (c, s) => '/masterdata'),
           GoRoute(
             path: 'facturacion',
             builder: (c, s) => const FacturacionPage(),
@@ -898,7 +980,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: 'facturacion/mtto-clientes-credito',
-            builder: (c, s) => const FacturaMttoClientePage(mostrarCredito: true),
+            builder: (c, s) =>
+                const FacturaMttoClientePage(mostrarCredito: true),
           ),
           GoRoute(path: 'facturacion/csd', builder: (c, s) => const CsdPage()),
           GoRoute(
@@ -1002,28 +1085,6 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-const Set<String> _facturaManageModuleCodes = <String>{
-  'FACTURA',
-  'FACTURACION',
-  'PV_FACTURACION',
-  'FACT_IOE',
-  'FACTURA_MTTOCLIENTE',
-};
-
-const Set<String> _facturaViewModuleCodes = <String>{'FACTURA_VIEW'};
-
-const Set<String> _facturaReqfModuleCodes = <String>{'REG_SINREQF'};
-
-const Set<String> _facturaCsdModuleCodes = <String>{
-  'FACTURA_CSD',
-  'FACTURA_CERTIFICADOS',
-};
-
-const Set<String> _facturaPruebasModuleCodes = <String>{
-  'FACTURA_QUADRUM',
-  'FACTURA_PRUEBAS', // Compatibility while module catalogs are migrated.
-};
-
 bool _isFacturacionRoute(String location) {
   return location == '/facturacion' ||
       location.startsWith('/facturacion/') ||
@@ -1033,52 +1094,6 @@ bool _isFacturacionRoute(String location) {
       location.startsWith('/facturacion-view/') ||
       location == '/facturacion-sreqf' ||
       location.startsWith('/facturacion-sreqf/');
-}
-
-bool _hasFacturacionRouteAccess(String location, List<HomeModule> modules) {
-  final codes = modules
-      .map((module) => module.codigo.trim().toUpperCase())
-      .where((code) => code.isNotEmpty)
-      .toSet();
-
-  if (location == '/facturacion/mtto-clientes-credito') {
-    return codes.contains('GES_CRED');
-  }
-
-  if (location == '/facturacion-view' ||
-      location.startsWith('/facturacion-view/')) {
-    return codes.any(_facturaViewModuleCodes.contains) ||
-        codes.any(_facturaManageModuleCodes.contains);
-  }
-
-  if (location == '/facturacion/csd' ||
-      location.startsWith('/facturacion/csd/')) {
-    return codes.any(_facturaCsdModuleCodes.contains) ||
-        codes.any(_facturaManageModuleCodes.contains);
-  }
-
-  if (location == '/facturacion/correo' ||
-      location.startsWith('/facturacion/correo/')) {
-    return false;
-  }
-
-  if (location == '/facturacion/pruebas' ||
-      location.startsWith('/facturacion/pruebas/')) {
-    return codes.any(_facturaPruebasModuleCodes.contains) ||
-        codes.any(_facturaManageModuleCodes.contains);
-  }
-
-  if (location == '/facturacion' || location.startsWith('/facturacion/')) {
-    return codes.any(_facturaManageModuleCodes.contains);
-  }
-
-  if (location == '/facturacion-sreqf' ||
-      location.startsWith('/facturacion-sreqf/')) {
-    return codes.any(_facturaReqfModuleCodes.contains) ||
-        codes.any(_facturaManageModuleCodes.contains);
-  }
-
-  return true;
 }
 
 /// Helper para refrescar go_router desde Riverpod (stream)

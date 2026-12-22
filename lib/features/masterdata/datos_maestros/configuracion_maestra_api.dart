@@ -15,8 +15,12 @@ class ConfiguracionMaestraApi {
           Map<String, dynamic>.from(res.data as Map),
         );
       }
-    } catch (_) {
-      // fallback a catálogos existentes
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401 ||
+          error.response?.statusCode == 403) {
+        rethrow;
+      }
+      // Compatibilidad con instalaciones sin la consulta consolidada.
     }
 
     final deptosRes = await dio.get('/deptos');
@@ -47,16 +51,10 @@ class ConfiguracionMaestraApi {
     String nombreEmpresa = '';
     String nitEmpresa = '';
     try {
-      final sucRes = await dio.get('/sucursales');
-      if (sucRes.data is List && (sucRes.data as List).isNotEmpty) {
-        final first = Map<String, dynamic>.from(
-          ((sucRes.data as List).first as Map),
-        );
-        nombreEmpresa =
-            (first['empresa'] ?? first['empresa_perteneciente'] ?? '')
-                .toString()
-                .trim();
-        nitEmpresa = (first['nit'] ?? '').toString().trim();
+      final res = await dio.get('/masterdata/configuracion-maestra/empresa');
+      if (res.data is Map) {
+        nombreEmpresa = (res.data['nombreEmpresa'] ?? '').toString().trim();
+        nitEmpresa = (res.data['nitEmpresa'] ?? '').toString().trim();
       }
     } catch (_) {
       // no-op
@@ -65,8 +63,6 @@ class ConfiguracionMaestraApi {
     return ConfiguracionMaestraModel(
       nombreEmpresa: nombreEmpresa,
       nitEmpresa: nitEmpresa,
-      gpsObligatorio: false,
-      livenessObligatorio: false,
       departamentos: departamentos,
       cargos: cargos,
     );

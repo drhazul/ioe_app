@@ -5,6 +5,7 @@ import 'package:ioe_app/core/api_error.dart';
 
 import 'retiros_models.dart';
 import 'retiros_providers.dart';
+import 'retiro_access_status.dart';
 
 class RetiroEfectivoPage extends ConsumerStatefulWidget {
   const RetiroEfectivoPage({
@@ -36,6 +37,11 @@ class _RetiroEfectivoPageState extends ConsumerState<RetiroEfectivoPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(retirosCrudProvider);
+    final crud = permissions.asData?.value;
+    if (crud == null || !crud.canRead) {
+      return retiroAccessStatus(ref, permissions);
+    }
     if (widget.idret.trim().isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Detalle efectivo')),
@@ -161,7 +167,7 @@ class _RetiroEfectivoPageState extends ConsumerState<RetiroEfectivoPage> {
                               Expanded(
                                 child: TextField(
                                   controller: _ctdaCtrls[item.id],
-                                  enabled: isAbierto && !_saving,
+                                  enabled: crud.canUpdate && isAbierto && !_saving,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                     decimal: true,
@@ -205,7 +211,7 @@ class _RetiroEfectivoPageState extends ConsumerState<RetiroEfectivoPage> {
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
-                onPressed: isAbierto && !_saving ? () => _saveBatch(row) : null,
+                onPressed: crud.canUpdate && isAbierto && !_saving ? () => _saveBatch(row) : null,
                 icon: _saving
                     ? const SizedBox(
                         width: 14,

@@ -284,8 +284,11 @@ class TransferenciaApi {
     );
   }
 
-  Future<List<String>> sucursales() async {
-    final res = await dio.get('/transferencias/catalogos/sucursales');
+  Future<List<String>> sucursales({bool reportes = false}) async {
+    final res = await dio.get(
+      '/transferencias/catalogos/sucursales',
+      queryParameters: reportes ? const {'reportes': 1} : null,
+    );
     final data = res.data;
     if (data is! List) return const [];
     return data

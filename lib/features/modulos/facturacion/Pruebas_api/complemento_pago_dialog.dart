@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
-import 'package:ioe_app/features/modulos/reloj_checador/consultas/download_helper.dart';
+import 'package:ioe_app/core/download_helper.dart';
+import 'package:ioe_app/features/modulos/facturacion/Pruebas_api/facturacion_quadrum_providers.dart';
 
 import 'cfdi_quadrum_api.dart';
 import 'cfdi_quadrum_providers.dart';
@@ -130,6 +131,15 @@ class _ComplementoPagoDialogState
       return;
     }
     if (confirmacion != null && !await _confirmar(confirmacion)) return;
+    if (!mounted) return;
+    final estado = ref.read(cfdiQuadrumCrudPermissionProvider);
+    final permiso = estado.isLoading || estado.hasError
+        ? null
+        : estado.asData?.value;
+    if (permiso?.canRead != true ||
+        (confirmacion != null && permiso?.canCreate != true)) {
+      return;
+    }
 
     setState(() {
       _ocupado = true;
@@ -182,6 +192,13 @@ class _ComplementoPagoDialogState
       final bytes = pdf
           ? await _api.descargarPdfNota(_idFol, uuid)
           : await _api.descargarXmlNota(_idFol, uuid);
+      if (!mounted) return;
+      final permiso = ref.read(cfdiQuadrumCrudPermissionProvider);
+      if (permiso.isLoading ||
+          permiso.hasError ||
+          permiso.asData?.value.canRead != true) {
+        return;
+      }
       await saveBytesFile(
         bytes,
         '${_idFol}_PG_$uuid.${pdf ? 'pdf' : 'xml'}',
@@ -204,6 +221,9 @@ class _ComplementoPagoDialogState
   @override
   Widget build(BuildContext context) {
     final texto = Theme.of(context).textTheme;
+    final canCreate =
+        ref.watch(cfdiQuadrumCrudPermissionProvider).asData?.value.canCreate ==
+        true;
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -223,7 +243,7 @@ class _ComplementoPagoDialogState
             const Divider(height: 20),
             _captura(),
             const SizedBox(height: 10),
-            _acciones(),
+            _acciones(canCreate: canCreate),
           ],
           if (_resultado != null) ...[
             const SizedBox(height: 10),
@@ -386,7 +406,7 @@ class _ComplementoPagoDialogState
     );
   }
 
-  Widget _acciones() {
+  Widget _acciones({required bool canCreate}) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -399,7 +419,7 @@ class _ComplementoPagoDialogState
           label: const Text('Simular (no guarda nada)'),
         ),
         FilledButton.icon(
-          onPressed: _ocupado
+          onPressed: _ocupado || !canCreate
               ? null
               : () => _correr(
                   (p) => _api.emitirComplementoPago(_idFol, p),
@@ -411,6 +431,7 @@ class _ComplementoPagoDialogState
           icon: const Icon(Icons.payments),
           label: const Text('Emitir complemento'),
         ),
+        if (!canCreate) const Text('Emitir complemento requiere permiso C.'),
       ],
     );
   }

@@ -1,3 +1,4 @@
+import 'package:ioe_app/features/masterdata/access/access_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,7 +23,7 @@ class ModFrontPage extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: !canWriteAccess(context) ? null : FloatingActionButton(
         onPressed: () => _ModuloFrontForm.show(context, ref),
         child: const Icon(Icons.add),
       ),
@@ -213,8 +214,8 @@ class _ModuloFrontRow extends StatelessWidget {
         trailing: Wrap(
           spacing: 8,
           children: [
-            IconButton(onPressed: onEdit, icon: const Icon(Icons.edit)),
-            IconButton(onPressed: onDelete, icon: const Icon(Icons.delete, color: Colors.red)),
+            IconButton(onPressed: canWriteAccess(context) ? onEdit : null, icon: const Icon(Icons.edit)),
+            IconButton(onPressed: canWriteAccess(context) ? onDelete : null, icon: const Icon(Icons.delete, color: Colors.red)),
           ],
         ),
       ),

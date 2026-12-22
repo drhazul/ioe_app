@@ -9,10 +9,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../../../../../core/auth/auth_controller.dart';
-import '../../../../masterdata/sucursales/sucursales_providers.dart';
 import '../../../../masterdata/sucursales/sucursales_models.dart';
-import '../../../reloj_checador/consultas/download_helper.dart';
+import 'package:ioe_app/core/download_helper.dart';
 import '../../domain/sugeridos_models.dart';
 import '../../providers/sugeridos_provider.dart';
 
@@ -47,12 +45,32 @@ class _OrdenCompraDetalleDialogState
 
   @override
   Widget build(BuildContext context) {
-    final roleId = ref.watch(
-      authControllerProvider.select((auth) => auth.roleId),
-    );
+    final permissionAsync = ref.watch(ordenesCompraCrudPermissionProvider);
+    if (permissionAsync.isLoading) {
+      return const Dialog.fullscreen(
+        child: Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
+    }
+    final permission = permissionAsync.asData?.value;
+    if (permission?.canRead != true) {
+      return const Dialog.fullscreen(
+        child: Scaffold(
+          body: Center(
+            child: Text('No tienes permiso de consulta para esta O.C.'),
+          ),
+        ),
+      );
+    }
     final editable = _doc.estatus == 'ABIERTO';
     final rejectedQuantityOnly = _doc.estatus == 'RECHAZADO';
-    final canReturnToBranch = rejectedQuantityOnly && roleId == 2;
+    final canCreate = permission!.canCreate;
+    final canUpdate = permission.canUpdate;
+    final canDelete = permission.canDelete;
+    final canReturnToBranch =
+        rejectedQuantityOnly && _doc.inventoryChief && canUpdate;
+    final showRowActions =
+        (editable && (canUpdate || canDelete)) ||
+        canReturnToBranch;
     final processed = _doc.estatus == 'PROCESADO';
     final activeItems = _doc.detalle.where((d) => d.bloq != -1).toList();
     final totalPages = activeItems.isEmpty
@@ -99,28 +117,31 @@ class _OrdenCompraDetalleDialogState
                 ),
               ),
             if (canReturnToBranch) const SizedBox(height: 14),
-            if (editable)
+            if (editable && (canCreate || canUpdate))
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
-                    onPressed: _saving ? null : _addArticulo,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Agregar articulo'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: activeItems.isEmpty || _saving
-                        ? null
-                        : () => _runOrderAction('enviar'),
-                    icon: const Icon(Icons.send),
-                    label: const Text('Enviar a autorizacion'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _saving ? null : _importFile,
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Importar archivo'),
-                  ),
+                  if (canCreate)
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _addArticulo,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Agregar articulo'),
+                    ),
+                  if (canUpdate)
+                    FilledButton.icon(
+                      onPressed: activeItems.isEmpty || _saving
+                          ? null
+                          : () => _runOrderAction('enviar'),
+                      icon: const Icon(Icons.send),
+                      label: const Text('Enviar a autorizacion'),
+                    ),
+                  if (canCreate)
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _importFile,
+                      icon: const Icon(Icons.upload_file),
+                      label: const Text('Importar archivo'),
+                    ),
                 ],
               ),
             if (editable) const SizedBox(height: 14),
@@ -184,7 +205,7 @@ class _OrdenCompraDetalleDialogState
                                 label: Text('Total'),
                                 numeric: true,
                               ),
-                              if (editable || rejectedQuantityOnly)
+                              if (showRowActions)
                                 const DataColumn(label: Text('Acciones')),
                             ],
                             rows: [
@@ -201,19 +222,20 @@ class _OrdenCompraDetalleDialogState
                                     DataCell(Text(_num(item.ctdped))),
                                     DataCell(Text(_money(item.cto))),
                                     DataCell(Text(_money(item.ctot))),
-                                    if (editable || rejectedQuantityOnly)
+                                    if (showRowActions)
                                       DataCell(
                                         Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            IconButton(
-                                              tooltip: 'Editar cantidad',
-                                              icon: const Icon(Icons.edit),
-                                              onPressed: !_saving
-                                                  ? () => _editCantidad(item)
-                                                  : null,
-                                            ),
-                                            if (editable)
+                                            if (canUpdate)
+                                              IconButton(
+                                                tooltip: 'Editar cantidad',
+                                                icon: const Icon(Icons.edit),
+                                                onPressed: !_saving
+                                                    ? () => _editCantidad(item)
+                                                    : null,
+                                              ),
+                                            if (editable && canDelete)
                                               IconButton(
                                                 tooltip: 'Eliminar articulo',
                                                 icon: const Icon(
@@ -301,6 +323,8 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _addArticulo() async {
+    if (!await _allowsCreate()) return;
+    if (!mounted) return;
     final added = await showDialog<SugeridoOrdenModel>(
       context: context,
       builder: (context) => _AddOrdenArticuloDialog(
@@ -318,11 +342,14 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _runOrderAction(String action) async {
+    if (!await _allowsUpdate()) return;
+    if (!mounted) return;
     final confirmed = await _confirmAction(
       title: 'Enviar a autorizacion',
       message: 'Se enviara la O.C. ${_doc.nped} a autorizacion.',
     );
     if (confirmed != true || !mounted) return;
+    if (!await _allowsUpdate() || !mounted) return;
     setState(() => _saving = true);
     try {
       final updated = await ref
@@ -342,6 +369,8 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _returnToBranch() async {
+    if (!await _allowsUpdate()) return;
+    if (!mounted) return;
     final motive = TextEditingController();
     String? validation;
     final confirmed = await showDialog<bool>(
@@ -396,6 +425,7 @@ class _OrdenCompraDetalleDialogState
     final reason = motive.text.trim();
     motive.dispose();
     if (confirmed != true || !mounted) return;
+    if (!await _allowsUpdate() || !mounted) return;
     setState(() => _saving = true);
     try {
       final updated = await ref
@@ -438,6 +468,8 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _importFile() async {
+    if (!await _allowsCreate()) return;
+    if (!mounted) return;
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['xlsx', 'xls', 'csv'],
@@ -506,6 +538,7 @@ class _OrdenCompraDetalleDialogState
       }
       var updated = _doc;
       for (final item in resolved) {
+        if (!await _allowsCreate() || !mounted) return;
         updated = await api.addDetalle(
           nped: _doc.nped,
           art: item.art,
@@ -533,6 +566,8 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _editCantidad(SugeridoDetalleModel item) async {
+    if (!await _allowsUpdate()) return;
+    if (!mounted) return;
     final ctrl = TextEditingController(text: _num(item.ctdped));
     final value = await showDialog<double>(
       context: context,
@@ -564,6 +599,7 @@ class _OrdenCompraDetalleDialogState
     );
     ctrl.dispose();
     if (value == null || value <= 0 || !mounted) return;
+    if (!await _allowsUpdate() || !mounted) return;
     await _runMutation(
       () => ref
           .read(sugeridosApiProvider)
@@ -573,6 +609,8 @@ class _OrdenCompraDetalleDialogState
   }
 
   Future<void> _removeItem(SugeridoDetalleModel item) async {
+    if (!await _allowsDelete()) return;
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -591,6 +629,7 @@ class _OrdenCompraDetalleDialogState
       ),
     );
     if (ok != true || !mounted) return;
+    if (!await _allowsDelete() || !mounted) return;
     await _runMutation(
       () => ref
           .read(sugeridosApiProvider)
@@ -622,6 +661,36 @@ class _OrdenCompraDetalleDialogState
       ).showSnackBar(SnackBar(content: Text('No se pudo guardar: $e')));
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<bool> _allowsCreate() async {
+    try {
+      return (await ref.read(
+        ordenesCompraCrudPermissionProvider.future,
+      )).canCreate;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _allowsUpdate() async {
+    try {
+      return (await ref.read(
+        ordenesCompraCrudPermissionProvider.future,
+      )).canUpdate;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _allowsDelete() async {
+    try {
+      return (await ref.read(
+        ordenesCompraCrudPermissionProvider.future,
+      )).canDelete;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -753,8 +822,11 @@ class _OrdenCompraDetalleDialogState
       final activeItems = _doc.detalle.where((d) => d.bloq != -1).toList();
       final providerName = _providerName(_doc);
       final branch = await ref
-          .read(sucursalesApiProvider)
-          .fetchSucursal(_doc.suc);
+          .read(sugeridosApiProvider)
+          .fetchEntrega(_doc.nped);
+      if (branch.suc.trim().toUpperCase() != _doc.suc.trim().toUpperCase()) {
+        throw StateError('La sucursal cambió. Recarga la orden antes de imprimir.');
+      }
       final sucursalInfo = _sucursalDeliveryInfo(branch);
       final deliveryLines = _deliveryAddressLines(branch);
       final cantidad = activeItems.fold<double>(

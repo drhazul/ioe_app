@@ -5,9 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/dio_provider.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
-import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
-import 'package:ioe_app/features/masterdata/users/users_models.dart';
-import 'package:ioe_app/features/masterdata/users/users_providers.dart';
 
 import 'caja_general_models.dart';
 import 'caja_general_providers.dart';
@@ -23,24 +20,30 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
   late DateTime _fecha;
   static const _operationTipo = 'GLOBAL';
   String _suc = '';
-  bool _isAdmin = false;
   bool _isJefeContabilidad = false;
   String? _tokenOpv;
   String? _tokenUsername;
   String? _selectedOpv;
   bool _contextReady = false;
 
-  bool get _canSelectSucursal => _isAdmin || _isJefeContabilidad;
-  bool get _canSelectOpv => !_isJefeContabilidad;
   bool get _canOpenEntregaOpv => !_isJefeContabilidad;
-  String get _introText {
+  String _introTextFor(bool canManageOpv) {
     if (_isJefeContabilidad) {
       return 'Seleccione sucursal y fecha. OPV y entrega OPV bloqueados por rol.';
     }
-    if (_canSelectSucursal) {
-      return 'Seleccione sucursal, OPV y fecha.';
+    if (!canManageOpv) {
+      return 'La entrega OPV requiere permisos R, C y U.';
     }
-    return 'La sucursal se toma del usuario logueado. Seleccione OPV y fecha.';
+    return 'Seleccione sucursal autorizada, OPV y fecha.';
+  }
+
+  String _opvBlockedReason(bool canManageOpv) {
+    if (_isJefeContabilidad) {
+      return 'Bloqueado para rol JEFE DE CONTABILIDAD.';
+    }
+    return canManageOpv
+        ? 'No se pudieron cargar OPV.'
+        : 'Requiere permisos R, C y U.';
   }
 
   @override
@@ -55,66 +58,86 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_contextReady) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+    final permissionsAsync = ref.watch(cajaGeneralPermisosProvider);
+    if (permissionsAsync.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (permissionsAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Caja General')),
+        body: _buildMessage(
+          'No se pudieron verificar permisos de Caja General.',
+          onRetry: () => ref.invalidate(cajaGeneralPermisosProvider),
+        ),
       );
     }
+    if (permissionsAsync.asData?.value.canRead != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Caja General')),
+        body: _buildMessage('No tienes permiso de lectura para Caja General.'),
+      );
+    }
+    final permissions = permissionsAsync.asData!.value;
+    final canManageOpv =
+        _canOpenEntregaOpv && permissions.canCreate && permissions.canUpdate;
 
-    final usersAsync = ref.watch(usersListProvider);
-    final sucursalesAsync = _canSelectSucursal
-        ? ref.watch(sucursalesListProvider)
-        : const AsyncData<List<SucursalModel>>(<SucursalModel>[]);
+    if (!_contextReady) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final usersAsync = ref.watch(cajaGeneralOperadoresProvider);
+    final sucursalesAsync = ref.watch(cajaGeneralSucursalesProvider);
 
     final loadingUsers = usersAsync.isLoading;
-    final loadingSucursales = _canSelectSucursal && sucursalesAsync.isLoading;
+    final loadingSucursales = sucursalesAsync.isLoading;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Caja General'),
-      ),
+      appBar: AppBar(title: const Text('Caja General')),
       body: (loadingUsers || loadingSucursales)
           ? const Center(child: CircularProgressIndicator())
-          : _buildReadyBody(usersAsync, sucursalesAsync),
+          : _buildReadyBody(
+              usersAsync,
+              sucursalesAsync,
+              canManageOpv: canManageOpv,
+            ),
     );
   }
 
   Widget _buildReadyBody(
-    AsyncValue<List<UserModel>> usersAsync,
-    AsyncValue<List<SucursalModel>> sucursalesAsync,
-  ) {
-    final sucursalesError = _canSelectSucursal ? sucursalesAsync.asError?.error : null;
-    final sucursales = _canSelectSucursal
-        ? (sucursalesAsync.asData?.value ?? const <SucursalModel>[])
-        : const <SucursalModel>[];
+    AsyncValue<List<OperadorCaja>> usersAsync,
+    AsyncValue<List<SucursalModel>> sucursalesAsync, {
+    required bool canManageOpv,
+  }) {
+    final sucursalesError = sucursalesAsync.asError?.error;
+    final sucursales = sucursalesAsync.asData?.value ?? const <SucursalModel>[];
     final sucursalesOptions = _buildSucursalOptions(sucursales);
     final suc = _resolveSucursalSelection(sucursales);
-    final sucReady = _canSelectSucursal
-        ? sucursalesError == null &&
-            sucursalesOptions.isNotEmpty &&
-            suc.trim().isNotEmpty
-        : suc.trim().isNotEmpty;
+    final sucReady =
+        sucursalesError == null &&
+        sucursalesOptions.isNotEmpty &&
+        sucursalesOptions.any((option) => option.suc == suc);
 
     if (usersAsync.hasError) {
       final blockedOpvField = TextFormField(
         enabled: false,
         initialValue: '',
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'OPV',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
           isDense: true,
-          helperText: 'Bloqueado para rol JEFE DE CONTABILIDAD.',
+          helperText: _opvBlockedReason(canManageOpv),
         ),
       );
       return _buildLayout(
-        introText: _introText,
+        introText: _introTextFor(canManageOpv),
+        sucursalSeleccionada: suc,
         sucField: _buildSucursalField(
           sucursales: sucursales,
           selectedSuc: suc,
           loadError: sucursalesError,
         ),
         sucReady: sucReady,
-        opvField: _canSelectOpv
+        opvField: canManageOpv
             ? TextFormField(
                 enabled: false,
                 initialValue: '',
@@ -127,17 +150,19 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
               )
             : blockedOpvField,
         selectedOpv: null,
-        canOpenEntregaOpv: _canOpenEntregaOpv,
+        canOpenEntregaOpv: canManageOpv,
       );
     }
 
-    final users = usersAsync.asData?.value ?? const <UserModel>[];
+    final users = usersAsync.asData?.value ?? const <OperadorCaja>[];
     _syncRoleFlags(users);
 
-    final options = _canSelectOpv ? _buildOpvOptions(users, suc) : const <_OpvOption>[];
-    final selectedOpv = _canSelectOpv ? _resolveSelectedOpv(options) : null;
+    final options = canManageOpv
+        ? _buildOpvOptions(users, suc)
+        : const <_OpvOption>[];
+    final selectedOpv = canManageOpv ? _resolveSelectedOpv(options) : null;
 
-    if (_canSelectOpv && selectedOpv != _selectedOpv) {
+    if (canManageOpv && selectedOpv != _selectedOpv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         setState(() => _selectedOpv = selectedOpv);
@@ -145,57 +170,58 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
       });
     }
 
-    final opvField = _canSelectOpv
+    final opvField = canManageOpv
         ? (options.isEmpty
-            ? TextFormField(
-                enabled: false,
-                initialValue: '',
-                decoration: const InputDecoration(
-                  labelText: 'OPV',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  helperText:
-                      'No hay usuarios OPV/SUPERVISOR activos en la sucursal seleccionada.',
-                ),
-              )
-            : DropdownButtonFormField<String>(
-                key: ValueKey(
-                  'cg-opv-$suc-${selectedOpv ?? ''}-$options.length',
-                ),
-                initialValue: selectedOpv,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'OPV',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: options
-                    .map(
-                      (option) => DropdownMenuItem<String>(
-                        value: option.opv,
-                        child: Text(option.label),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(() => _selectedOpv = value);
-                  _saveFiltros(opv: value, suc: suc);
-                },
-              ))
+              ? TextFormField(
+                  enabled: false,
+                  initialValue: '',
+                  decoration: const InputDecoration(
+                    labelText: 'OPV',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    helperText:
+                        'No hay usuarios OPV/SUPERVISOR activos en la sucursal seleccionada.',
+                  ),
+                )
+              : DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'cg-opv-$suc-${selectedOpv ?? ''}-$options.length',
+                  ),
+                  initialValue: selectedOpv,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'OPV',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: options
+                      .map(
+                        (option) => DropdownMenuItem<String>(
+                          value: option.opv,
+                          child: Text(option.label),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _selectedOpv = value);
+                    _saveFiltros(opv: value, suc: suc);
+                  },
+                ))
         : TextFormField(
             enabled: false,
             initialValue: '',
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'OPV',
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
               isDense: true,
-              helperText: 'Bloqueado para rol JEFE DE CONTABILIDAD.',
+              helperText: _opvBlockedReason(canManageOpv),
             ),
           );
 
     return _buildLayout(
-      introText: _introText,
+      introText: _introTextFor(canManageOpv),
+      sucursalSeleccionada: suc,
       sucField: _buildSucursalField(
         sucursales: sucursales,
         selectedSuc: suc,
@@ -204,7 +230,7 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
       sucReady: sucReady,
       opvField: opvField,
       selectedOpv: selectedOpv,
-      canOpenEntregaOpv: _canOpenEntregaOpv,
+      canOpenEntregaOpv: canManageOpv,
     );
   }
 
@@ -213,18 +239,6 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     required String selectedSuc,
     required Object? loadError,
   }) {
-    if (!_canSelectSucursal) {
-      return TextFormField(
-        enabled: false,
-        initialValue: selectedSuc,
-        decoration: const InputDecoration(
-          labelText: 'Sucursal (SUC)',
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
-      );
-    }
-
     if (loadError != null) {
       return TextFormField(
         enabled: false,
@@ -247,7 +261,7 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
           labelText: 'Sucursal (SUC)',
           border: OutlineInputBorder(),
           isDense: true,
-          helperText: 'No hay sucursales disponibles en DAT_SUC.',
+          helperText: 'No hay sucursales autorizadas para Caja General.',
         ),
       );
     }
@@ -255,6 +269,18 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     final resolved = options.any((item) => item.suc == selectedSuc)
         ? selectedSuc
         : options.first.suc;
+
+    if (options.length == 1) {
+      return TextFormField(
+        enabled: false,
+        initialValue: resolved,
+        decoration: const InputDecoration(
+          labelText: 'Sucursal (SUC)',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      );
+    }
 
     return DropdownButtonFormField<String>(
       key: ValueKey('cg-suc-$resolved-${options.length}'),
@@ -287,10 +313,8 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
 
   String _resolveSucursalSelection(List<SucursalModel> sucursales) {
     final current = _suc.trim().toUpperCase();
-    if (!_canSelectSucursal) return current;
-
     final options = _buildSucursalOptions(sucursales);
-    if (options.isEmpty) return current;
+    if (options.isEmpty) return '';
     if (options.any((item) => item.suc == current)) return current;
 
     final fallback = options.first.suc;
@@ -314,12 +338,15 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
       final label = desc.isEmpty ? suc : '$suc - $desc';
       options.add(_SucursalOption(suc: suc, label: label));
     }
-    options.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    options.sort(
+      (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+    );
     return options;
   }
 
   Widget _buildLayout({
     required String introText,
+    required String sucursalSeleccionada,
     required Widget sucField,
     required bool sucReady,
     required Widget opvField,
@@ -343,9 +370,7 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
         if (!sucReady) ...[
           const SizedBox(height: 6),
           Text(
-            _canSelectSucursal
-                ? 'No se pudo resolver una sucursal disponible desde DAT_SUC.'
-                : 'No se pudo resolver la sucursal del usuario autenticado.',
+            'No se pudo resolver una sucursal autorizada para Caja General.',
             style: TextStyle(color: Colors.red),
           ),
         ],
@@ -372,12 +397,14 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
             FilledButton.icon(
               onPressed: !entregaReady
                   ? null
-                  : () => _goEntregaOpv(selectedOpv),
+                  : () => _goEntregaOpv(selectedOpv, sucursalSeleccionada),
               icon: const Icon(Icons.point_of_sale),
               label: const Text('Entrega de OPV'),
             ),
             OutlinedButton.icon(
-              onPressed: sucReady ? _goResumenGlobal : null,
+              onPressed: sucReady
+                  ? () => _goResumenGlobal(sucursalSeleccionada)
+                  : null,
               icon: const Icon(Icons.query_stats),
               label: const Text('Resumen Global Dia'),
             ),
@@ -400,47 +427,38 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     final payload = _decodeJwt(token);
     if (!mounted) return;
 
-    final suc = (payload['suc'] ?? payload['SUC'] ?? '')
-        .toString()
-        .trim()
-        .toUpperCase();
     final username = (payload['username'] ?? payload['USERNAME'] ?? '')
         .toString()
         .trim()
         .toUpperCase();
-    final roleCode = (payload['roleCode'] ??
-            payload['ROLECODE'] ??
-            payload['rolCodigo'] ??
-            payload['ROLCODIGO'] ??
-            '')
-        .toString()
-        .trim()
-        .toUpperCase();
-    final roleName = (payload['roleName'] ??
-            payload['ROLENAME'] ??
-            payload['rolNombre'] ??
-            payload['ROLNOMBRE'] ??
-            payload['role'] ??
-            payload['ROLE'] ??
-            '')
-        .toString()
-        .trim()
-        .toUpperCase();
-    final roleId = int.tryParse(
-      (payload['roleId'] ?? payload['ROLEID'] ?? payload['IDROL'] ?? '')
-          .toString()
-          .trim(),
-    );
-    final isAdmin = roleId == 1 || username == 'ADMIN';
+    final roleCode =
+        (payload['roleCode'] ??
+                payload['ROLECODE'] ??
+                payload['rolCodigo'] ??
+                payload['ROLCODIGO'] ??
+                '')
+            .toString()
+            .trim()
+            .toUpperCase();
+    final roleName =
+        (payload['roleName'] ??
+                payload['ROLENAME'] ??
+                payload['rolNombre'] ??
+                payload['ROLNOMBRE'] ??
+                payload['role'] ??
+                payload['ROLE'] ??
+                '')
+            .toString()
+            .trim()
+            .toUpperCase();
     final isJefeContabilidad = _isJefeContabilidadRole('$roleCode $roleName');
-    final tokenOpv = (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
-        .toString()
-        .trim()
-        .toUpperCase();
+    final tokenOpv =
+        (payload['opv'] ?? payload['OPV'] ?? payload['username'] ?? '')
+            .toString()
+            .trim()
+            .toUpperCase();
 
     setState(() {
-      _suc = suc;
-      _isAdmin = isAdmin;
       _isJefeContabilidad = isJefeContabilidad;
       _tokenUsername = username;
       _tokenOpv = tokenOpv.isEmpty ? null : tokenOpv;
@@ -453,14 +471,14 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
       }
       _contextReady = true;
     });
-    _saveFiltros(opv: _isJefeContabilidad ? '' : (_selectedOpv ?? ''), suc: suc);
+    _saveFiltros(opv: _isJefeContabilidad ? '' : (_selectedOpv ?? ''));
   }
 
-  void _syncRoleFlags(List<UserModel> users) {
+  void _syncRoleFlags(List<OperadorCaja> users) {
     final username = (_tokenUsername ?? '').trim().toUpperCase();
     if (username.isEmpty || users.isEmpty) return;
 
-    UserModel? currentUser;
+    OperadorCaja? currentUser;
     for (final user in users) {
       if (user.username.trim().toUpperCase() == username) {
         currentUser = user;
@@ -498,7 +516,7 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
         role.contains('JEFCONTA');
   }
 
-  List<_OpvOption> _buildOpvOptions(List<UserModel> users, String suc) {
+  List<_OpvOption> _buildOpvOptions(List<OperadorCaja> users, String suc) {
     final sucNorm = suc.trim().toUpperCase();
     if (sucNorm.isEmpty) return const [];
 
@@ -522,7 +540,9 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     }
 
     final options = map.values.toList(growable: false);
-    options.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    options.sort(
+      (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+    );
     return options;
   }
 
@@ -541,16 +561,17 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     return null;
   }
 
-  bool _isOpvOrSupervisor(UserModel user) {
-    final normalizedRole =
-        '${user.rolCodigo ?? ''} ${user.rolNombre ?? ''}'.trim().toUpperCase();
+  bool _isOpvOrSupervisor(OperadorCaja user) {
+    final normalizedRole = '${user.rolCodigo ?? ''} ${user.rolNombre ?? ''}'
+        .trim()
+        .toUpperCase();
     if (normalizedRole.isEmpty) return false;
     return normalizedRole.contains('OPV') ||
         normalizedRole.contains('SUPERVISOR') ||
         normalizedRole.contains('SUPERPV');
   }
 
-  bool _isActivo(UserModel user) {
+  bool _isActivo(OperadorCaja user) {
     final estatus = user.estatus.trim().toUpperCase();
     if (estatus.isEmpty) return true;
     return estatus == 'ACTIVO' ||
@@ -559,7 +580,7 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
         estatus == 'TRUE';
   }
 
-  String _roleLabel(UserModel user) {
+  String _roleLabel(OperadorCaja user) {
     final code = (user.rolCodigo ?? '').trim();
     final name = (user.rolNombre ?? '').trim();
     if (name.isNotEmpty &&
@@ -600,13 +621,16 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     _saveFiltros(opv: _selectedOpv ?? '');
   }
 
-  void _goEntregaOpv(String? selectedOpv) {
-    final suc = _suc.trim().toUpperCase();
+  Future<void> _goEntregaOpv(String? selectedOpv, String selectedSuc) async {
+    if (!_canOpenEntregaOpv) return;
+    final suc = selectedSuc.trim().toUpperCase();
     final opv = (selectedOpv ?? '').trim().toUpperCase();
     if (suc.isEmpty || opv.isEmpty) {
       _showMessage('No se pudo resolver sucursal u OPV para preparar entrega.');
       return;
     }
+    if (!await _canManageOpvInSucursal(suc)) return;
+    if (!mounted) return;
     _saveFiltros(opv: opv);
     context.go(
       '/caja-general/opv'
@@ -617,12 +641,14 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     );
   }
 
-  void _goResumenGlobal() {
-    final suc = _suc.trim().toUpperCase();
+  Future<void> _goResumenGlobal(String selectedSuc) async {
+    final suc = selectedSuc.trim().toUpperCase();
     if (suc.isEmpty) {
-      _showMessage('No se pudo resolver la sucursal del usuario.');
+      _showMessage('No se pudo resolver una sucursal autorizada.');
       return;
     }
+    if (!await _isSucursalAutorizada(suc)) return;
+    if (!mounted) return;
     _saveFiltros(opv: _selectedOpv ?? '');
     context.go(
       '/caja-general/global'
@@ -632,18 +658,79 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
     );
   }
 
+  Future<bool> _isSucursalAutorizada(String suc) async {
+    try {
+      final allowed = await ref.read(
+        cajaGeneralSucursalAutorizadaProvider(suc).future,
+      );
+      if (allowed) return true;
+    } catch (_) {
+      // Fail closed if the current server scope cannot be confirmed.
+    }
+    if (!mounted) return false;
+    _showMessage('Sucursal no autorizada para Caja General.');
+    return false;
+  }
+
+  Future<bool> _canManageOpvInSucursal(String suc) async {
+    try {
+      final permissions = await ref.read(cajaGeneralPermisosProvider.future);
+      if (!permissions.canRead ||
+          !permissions.canCreate ||
+          !permissions.canUpdate) {
+        if (mounted) {
+          _showMessage('La entrega OPV requiere permisos R, C y U.');
+        }
+        return false;
+      }
+      final allowed = await ref.read(
+        cajaGeneralSucursalAutorizadaProvider(suc).future,
+      );
+      if (allowed) return true;
+    } catch (_) {
+      // Fail closed if the server cannot confirm permissions or branch scope.
+    }
+    if (!mounted) return false;
+    _showMessage('Sucursal no autorizada para Caja General.');
+    return false;
+  }
+
   void _saveFiltros({required String opv, String? suc}) {
     final resolvedSuc = (suc ?? _suc).trim().toUpperCase();
     ref.read(cajaGeneralFiltrosProvider.notifier).state = CajaGeneralFiltros(
-          suc: resolvedSuc,
-          fecha: _fecha,
-          opv: opv,
-          tipo: _operationTipo,
-        );
+      suc: resolvedSuc,
+      fecha: _fecha,
+      opv: opv,
+      tipo: _operationTipo,
+    );
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _buildMessage(String message, {VoidCallback? onRetry}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   String _formatDate(DateTime value) {
@@ -655,20 +742,14 @@ class _CajaGeneralPageState extends ConsumerState<CajaGeneralPage> {
 }
 
 class _OpvOption {
-  const _OpvOption({
-    required this.opv,
-    required this.label,
-  });
+  const _OpvOption({required this.opv, required this.label});
 
   final String opv;
   final String label;
 }
 
 class _SucursalOption {
-  const _SucursalOption({
-    required this.suc,
-    required this.label,
-  });
+  const _SucursalOption({required this.suc, required this.label});
 
   final String suc;
   final String label;

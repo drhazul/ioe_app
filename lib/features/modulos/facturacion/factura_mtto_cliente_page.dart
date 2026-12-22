@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/features/masterdata/access/access_models.dart';
+import 'package:ioe_app/features/masterdata/access/access_providers.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_models.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/facturacion/facturacion_mtto_cliente_providers.dart';
@@ -11,6 +13,15 @@ import 'package:ioe_app/features/modulos/punto_venta/clientes/clientes_models.da
 import 'package:ioe_app/features/modulos/punto_venta/clientes/clientes_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatreg_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/datcatuso_providers.dart';
+
+const _facturaMttoCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'FACTURA_MTTOCLIENTE',
+  backendCode: 'factclientshp',
+);
+const _creditoCrudQuery = EffectiveFrontCrudQuery(
+  frontCode: 'GES_CRED',
+  backendCode: 'factclientshp',
+);
 
 class FacturaMttoClientePage extends ConsumerStatefulWidget {
   const FacturaMttoClientePage({super.key, this.mostrarCredito = false});
@@ -41,6 +52,7 @@ class _FacturaMttoClientePageState
 
   String _searchBy = 'NOMBRE';
   String? _sucFilter;
+  Set<String>? _lastAllowed;
   FactClientShpModel? _selectedClient;
   bool _saving = false;
   String? _rfcEmisor;
@@ -69,47 +81,139 @@ class _FacturaMttoClientePageState
     super.dispose();
   }
 
-  FacturaClientesFilter get _currentFilter =>
-      FacturaClientesFilter(suc: _sucFilter);
+  String get _vista => widget.mostrarCredito ? 'credito' : 'mtto';
+
+  FacturaClientesFilter _filterFor(List<String> allowedSucs) {
+    final selectedSuc = _sucFilter != null && allowedSucs.contains(_sucFilter)
+        ? _sucFilter
+        : null;
+    return FacturaClientesFilter(suc: selectedSuc, vista: _vista);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final allowedSucsAsync = ref.watch(facturaMttoAllowedSucursalesProvider);
-    final sucursalesAsync = ref.watch(sucursalesListProvider);
-    final clientsAsync = ref.watch(facturaClientesProvider(_currentFilter));
+    final permissionQuery = widget.mostrarCredito
+        ? _creditoCrudQuery
+        : _facturaMttoCrudQuery;
+    final permissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(permissionQuery),
+    );
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Facturación · Mantenimiento de clientes')),
-      body: allowedSucsAsync.when(
-        data: (allowedSucs) => sucursalesAsync.when(
-          data: (sucursales) => clientsAsync.when(
-            data: (clientes) =>
-                _buildContent(clientes, allowedSucs, sucursales, context),
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(
-              child: Text('Error al cargar clientes: $e'),
-            ),
-          ),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(
-            child: Text('Error al cargar sucursales: $e'),
-          ),
+    if (permissionAsync.isLoading || permissionAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Facturación · Mantenimiento de clientes'),
         ),
+        body: permissionAsync.isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _accessMessage('No se pudieron validar permisos.'),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Facturación · Mantenimiento de clientes'),
+      ),
+      body: permissionAsync.when(
+        data: (permission) => permission.canRead
+            ? _buildAuthorizedContent(permission.canUpdate)
+            : _accessMessage('No tienes permiso de lectura para clientes.'),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child: Text('Error al cargar sucursales autorizadas: $e'),
+        error: (error, _) => _accessMessage(
+          apiErrorMessage(error, fallback: 'No se pudieron validar permisos.'),
         ),
       ),
     );
   }
+
+  Widget _buildAuthorizedContent(bool canUpdate) {
+    final allowedSucsAsync = ref.watch(
+      facturaMttoAllowedSucursalesProvider(_vista),
+    );
+    if (allowedSucsAsync.isLoading || allowedSucsAsync.hasError) {
+      return allowedSucsAsync.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _accessMessage('Error al cargar sucursales autorizadas.');
+    }
+    return allowedSucsAsync.when(
+      data: (allowedSucs) {
+        final normalizedAllowed = allowedSucs
+            .map((code) => code.trim().toUpperCase())
+            .where((code) => code.isNotEmpty)
+            .toSet()
+            .toList();
+        final currentAllowed = normalizedAllowed.toSet();
+        if (_lastAllowed != null &&
+            (_lastAllowed!.length != currentAllowed.length ||
+                !_lastAllowed!.containsAll(currentAllowed))) {
+          _selectedClient = null;
+          if (_sucFilter != null && !currentAllowed.contains(_sucFilter)) {
+            _sucFilter = null;
+          }
+        }
+        _lastAllowed = currentAllowed;
+        if (normalizedAllowed.isEmpty) {
+          return _accessMessage(
+            'No tienes sucursales autorizadas para consultar clientes.',
+          );
+        }
+
+        final sucursalesAsync = ref.watch(
+          sucursalesForFrontProvider(
+            widget.mostrarCredito ? 'GES_CRED' : 'FACTURA_MTTOCLIENTE',
+          ),
+        );
+        final filter = _filterFor(normalizedAllowed);
+        final clientsAsync = ref.watch(facturaClientesProvider(filter));
+        if (clientsAsync.isLoading || clientsAsync.hasError) {
+          return clientsAsync.isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _accessMessage('Error al cargar clientes.');
+        }
+        return sucursalesAsync.when(
+          data: (sucursales) => clientsAsync.when(
+            data: (clientes) => _buildContent(
+              clientes,
+              normalizedAllowed,
+              sucursales,
+              context,
+              canUpdate,
+              filter,
+            ),
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) =>
+                Center(child: Text('Error al cargar clientes: $error')),
+          ),
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) =>
+              Center(child: Text('Error al cargar sucursales: $error')),
+        );
+      },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) =>
+          Center(child: Text('Error al cargar sucursales autorizadas: $error')),
+    );
+  }
+
+  Widget _accessMessage(String message) => Center(
+    child: Padding(padding: const EdgeInsets.all(20), child: Text(message)),
+  );
 
   Widget _buildContent(
     List<FactClientShpModel> clientes,
     List<String> allowedSucs,
     List<SucursalModel> sucursales,
     BuildContext context,
+    bool canUpdate,
+    FacturaClientesFilter filter,
   ) {
-    final filtered = _filter(clientes);
+    final allowedCodes = allowedSucs.toSet();
+    final selectedSuc = filter.suc?.trim().toUpperCase();
+    final scopedClients = clientes.where((client) {
+      final suc = (client.suc ?? '').trim().toUpperCase();
+      return allowedCodes.contains(suc) &&
+          (selectedSuc == null || suc == selectedSuc);
+    }).toList();
+    final filtered = _filter(scopedClients);
 
     if (_sucFilter == null && allowedSucs.length == 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -136,7 +240,14 @@ class _FacturaMttoClientePageState
       },
     );
 
-    final detailPanel = _buildEditor(filtered, allowedSucs, sucursales, context);
+    final detailPanel = _buildEditor(
+      filtered,
+      allowedSucs,
+      sucursales,
+      context,
+      canUpdate,
+      filter,
+    );
 
     final isNarrow = MediaQuery.of(context).size.width < 900;
     return Padding(
@@ -152,7 +263,7 @@ class _FacturaMttoClientePageState
               _searchCtrl.clear();
               _selectedClient = null;
             }),
-            onRefresh: _refreshClients,
+            onRefresh: () => _refreshClients(filter),
             branchDropdown: _buildBranchDropdown(allowedSucs, sucursales),
           ),
           const SizedBox(height: 12),
@@ -187,35 +298,27 @@ class _FacturaMttoClientePageState
         .map((code) => code.trim().toUpperCase())
         .where((code) => code.isNotEmpty)
         .toList();
-    final options = normalizedAllowed.isEmpty
-        ? sucursales
-            .map((s) => s.suc.trim().toUpperCase())
-            .where((code) => code.isNotEmpty)
-            .toSet()
-            .toList()
-        : normalizedAllowed;
+    final options = normalizedAllowed.toSet().toList();
+    final selectedValue = options.contains(_sucFilter) ? _sucFilter : null;
 
     final labels = <String, String>{
       for (final suc in sucursales)
-        suc.suc.trim().toUpperCase(): suc.desc?.trim() ?? ''
+        suc.suc.trim().toUpperCase(): suc.desc?.trim() ?? '',
     };
 
     final items = <DropdownMenuItem<String?>>[
-      const DropdownMenuItem(
-        value: null,
-        child: Text('Todas las sucursales'),
-      ),
+      const DropdownMenuItem(value: null, child: Text('Todas las sucursales')),
       for (final code in options)
         DropdownMenuItem(
           value: code,
-          child: Text(labels[code]?.isNotEmpty == true
-              ? '$code - ${labels[code]}'
-              : code),
+          child: Text(
+            labels[code]?.isNotEmpty == true ? '$code - ${labels[code]}' : code,
+          ),
         ),
     ];
 
     return DropdownButton<String?>(
-      value: _sucFilter,
+      value: selectedValue,
       items: items,
       onChanged: (value) {
         setState(() {
@@ -231,6 +334,8 @@ class _FacturaMttoClientePageState
     List<String> allowedSucs,
     List<SucursalModel> sucursales,
     BuildContext context,
+    bool canUpdate,
+    FacturaClientesFilter filter,
   ) {
     if (_selectedClient == null) {
       return const Card(
@@ -253,22 +358,28 @@ class _FacturaMttoClientePageState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _DetailRow(
-                label: 'IDC',
-                value: _selectedClient!.idc.toString(),
-              ),
-              _DetailRow(
-                label: 'Sucursal',
-                value: _selectedClient!.suc ?? '-',
-              ),
+              if (!canUpdate)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Solo lectura: no tienes permiso de actualización.',
+                  ),
+                ),
+              _DetailRow(label: 'IDC', value: _selectedClient!.idc.toString()),
+              _DetailRow(label: 'Sucursal', value: _selectedClient!.suc ?? '-'),
               if (widget.mostrarCredito)
                 _LabeledField(
                   label: 'Límite de crédito',
                   child: TextFormField(
                     controller: _creditoCtrl,
-                    enabled: !_saving,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                    enabled: !_saving && canUpdate,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                     validator: (value) {
                       final text = (value ?? '').trim();
                       if (text.isEmpty) return null;
@@ -285,70 +396,88 @@ class _FacturaMttoClientePageState
                 label: 'Alias/Óptica',
                 child: TextFormField(
                   controller: _aliasCtrl,
-                  enabled: !_saving,
+                  enabled: !_saving && canUpdate,
                   inputFormatters: [_upperFormatter],
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
               _LabeledField(
                 label: 'Razón social *',
                 child: TextFormField(
                   controller: _razonCtrl,
-                  enabled: !_saving,
+                  enabled: !_saving && canUpdate,
                   inputFormatters: [_upperFormatter],
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? 'Requerido' : null,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Requerido'
+                      : null,
                 ),
               ),
               _LabeledField(
                 label: 'RFC receptor *',
                 child: TextFormField(
                   controller: _rfcCtrl,
-                  enabled: !_saving,
+                  enabled: !_saving && canUpdate,
                   inputFormatters: [_upperFormatter],
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                   validator: _validateRfc,
                 ),
               ),
               _LabeledField(
                 label: 'RFC emisor *',
-                child: _buildRfcEmisorDropdown(sucursales, allowedSucs),
+                child: _buildRfcEmisorDropdown(
+                  sucursales,
+                  allowedSucs,
+                  canUpdate,
+                ),
               ),
               _LabeledField(
                 label: 'Domicilio',
                 child: TextFormField(
                   controller: _domiCtrl,
-                  enabled: !_saving,
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  enabled: !_saving && canUpdate,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
               _LabeledField(
                 label: 'Email receptor *',
                 child: TextFormField(
                   controller: _emailCtrl,
-                  enabled: !_saving,
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? 'Requerido' : null,
+                  enabled: !_saving && canUpdate,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Requerido'
+                      : null,
                 ),
               ),
               _LabeledField(
                 label: 'Tel o Cel',
                 child: TextFormField(
                   controller: _ncelCtrl,
-                  enabled: !_saving,
+                  enabled: !_saving && canUpdate,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(10),
                   ],
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                   validator: _validateTelefono,
                 ),
               ),
@@ -356,33 +485,38 @@ class _FacturaMttoClientePageState
                 label: 'Código postal *',
                 child: TextFormField(
                   controller: _codigoPostalCtrl,
-                  enabled: !_saving,
+                  enabled: !_saving && canUpdate,
                   inputFormatters: [_upperFormatter],
-                  decoration:
-                      const InputDecoration(border: OutlineInputBorder(), isDense: true),
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? 'Requerido' : null,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Requerido'
+                      : null,
                 ),
               ),
               _LabeledField(
                 label: 'Regimen fiscal receptor *',
-                child: _buildRegimenDropdown(),
+                child: _buildRegimenDropdown(canUpdate),
               ),
               _LabeledField(
                 label: 'Uso CFDI *',
-                child: _buildUsoCfdiDropdown(),
+                child: _buildUsoCfdiDropdown(canUpdate),
               ),
               const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   OutlinedButton(
-                    onPressed: _saving ? null : _clearSelection,
+                    onPressed: _saving || !canUpdate ? null : _clearSelection,
                     child: const Text('CANCELAR'),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: _saving ? null : _submit,
+                    onPressed: _saving || !canUpdate
+                        ? null
+                        : () => _submit(canUpdate: canUpdate, filter: filter),
                     child: Text(_saving ? 'Guardando...' : 'Guardar cambios'),
                   ),
                 ],
@@ -397,21 +531,22 @@ class _FacturaMttoClientePageState
   Widget _buildRfcEmisorDropdown(
     List<SucursalModel> sucursales,
     List<String> allowedSucs,
+    bool canUpdate,
   ) {
     final normalizedAllowed = allowedSucs
         .map((code) => code.trim().toUpperCase())
         .where((code) => code.isNotEmpty)
         .toList();
-    final filtered = normalizedAllowed.isEmpty
-        ? sucursales
-        : sucursales
-            .where((s) =>
-                normalizedAllowed.contains(s.suc.trim().toUpperCase()))
-            .toList();
+    final filtered = sucursales
+        .where((s) => normalizedAllowed.contains(s.suc.trim().toUpperCase()))
+        .toList();
 
     if (filtered.isEmpty) {
       return const InputDecorator(
-        decoration: InputDecoration(border: OutlineInputBorder(), isDense: true),
+        decoration: InputDecoration(
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
         child: Text('No hay sucursales disponibles'),
       );
     }
@@ -431,28 +566,39 @@ class _FacturaMttoClientePageState
     final items = <DropdownMenuItem<String>>[
       _menuItem<String>(_selectDefault, _selectDefault, 0),
       for (var i = 0; i < byRfc.length; i++)
-        _menuItem<String>(byRfc.keys.elementAt(i), byRfc.values.elementAt(i), i + 1),
+        _menuItem<String>(
+          byRfc.keys.elementAt(i),
+          byRfc.values.elementAt(i),
+          i + 1,
+        ),
     ];
 
-    final currentSelection =
-        items.any((e) => e.value == _rfcEmisor) ? _rfcEmisor : _selectDefault;
+    final currentSelection = items.any((e) => e.value == _rfcEmisor)
+        ? _rfcEmisor
+        : _selectDefault;
 
     return DropdownButtonFormField<String>(
       key: ValueKey(currentSelection),
       initialValue: currentSelection,
       items: items,
       isExpanded: true,
-      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
-      onChanged: _saving
+      decoration: const InputDecoration(
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      onChanged: _saving || !canUpdate
           ? null
           : (value) => setState(() => _rfcEmisor = value ?? _selectDefault),
-      validator: (value) =>
-          _isSelectPlaceholder(value) ? 'Requerido' : null,
+      validator: (value) => _isSelectPlaceholder(value) ? 'Requerido' : null,
     );
   }
 
-  Widget _buildRegimenDropdown() {
-    final regAsync = ref.watch(datCatRegListProvider);
+  Widget _buildRegimenDropdown(bool canUpdate) {
+    final regAsync = ref.watch(
+      datCatRegListProvider(
+        (widget.mostrarCredito ? 'GES_CRED' : 'FACTURA_MTTOCLIENTE'),
+      ),
+    );
     return regAsync.when(
       data: (regs) {
         final items = <DropdownMenuItem<int>>[
@@ -468,7 +614,8 @@ class _FacturaMttoClientePageState
             ),
           );
         }
-        final currentSelection = items.any((item) => item.value == _regimenFiscal)
+        final currentSelection =
+            items.any((item) => item.value == _regimenFiscal)
             ? _regimenFiscal
             : _regimenDefault;
         return DropdownButtonFormField<int>(
@@ -476,9 +623,11 @@ class _FacturaMttoClientePageState
           isExpanded: true,
           initialValue: currentSelection,
           items: items,
-          decoration:
-              const InputDecoration(border: OutlineInputBorder(), isDense: true),
-          onChanged: _saving
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          onChanged: _saving || !canUpdate
               ? null
               : (value) => setState(() => _regimenFiscal = value),
           validator: (value) =>
@@ -490,8 +639,12 @@ class _FacturaMttoClientePageState
     );
   }
 
-  Widget _buildUsoCfdiDropdown() {
-    final usoAsync = ref.watch(datCatUsoListProvider);
+  Widget _buildUsoCfdiDropdown(bool canUpdate) {
+    final usoAsync = ref.watch(
+      datCatUsoListProvider(
+        (widget.mostrarCredito ? 'GES_CRED' : 'FACTURA_MTTOCLIENTE'),
+      ),
+    );
     return usoAsync.when(
       data: (usos) {
         final items = <DropdownMenuItem<String>>[
@@ -515,9 +668,11 @@ class _FacturaMttoClientePageState
           isExpanded: true,
           initialValue: currentSelection,
           items: items,
-          decoration:
-              const InputDecoration(border: OutlineInputBorder(), isDense: true),
-          onChanged: _saving
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          onChanged: _saving || !canUpdate
               ? null
               : (value) => setState(() => _usoCfdi = value ?? _selectDefault),
           validator: (value) =>
@@ -579,8 +734,11 @@ class _FacturaMttoClientePageState
     });
   }
 
-  Future<void> _submit() async {
-    if (_selectedClient == null) return;
+  Future<void> _submit({
+    required bool canUpdate,
+    required FacturaClientesFilter filter,
+  }) async {
+    if (!canUpdate || _selectedClient == null) return;
     if (!_formKey.currentState!.validate()) return;
 
     final rfcEmisor = (_rfcEmisor ?? _selectDefault).trim();
@@ -591,7 +749,8 @@ class _FacturaMttoClientePageState
         _isSelectPlaceholder(usoCfdi) ||
         regimenFiscal <= 0) {
       _showMessage(
-          'Completa los campos fiscales obligatorios antes de guardar.');
+        'Completa los campos fiscales obligatorios antes de guardar.',
+      );
       return;
     }
 
@@ -602,7 +761,9 @@ class _FacturaMttoClientePageState
       'EMAILRECEPTOR': _emailCtrl.text.trim(),
       'DOMI': _domiCtrl.text.trim().isEmpty ? null : _domiCtrl.text.trim(),
       'NCEL': _ncelCtrl.text.trim().isEmpty ? null : _ncelCtrl.text.trim(),
-      'OPTICA': _aliasCtrl.text.trim().isEmpty ? null : _aliasCtrl.text.trim().toUpperCase(),
+      'OPTICA': _aliasCtrl.text.trim().isEmpty
+          ? null
+          : _aliasCtrl.text.trim().toUpperCase(),
       'RFCEMISOR': rfcEmisor,
       'USOCFDI': usoCfdi,
       'CODIGOPOSTALRECEPTOR': _codigoPostalCtrl.text.trim().toUpperCase(),
@@ -616,13 +777,14 @@ class _FacturaMttoClientePageState
 
     try {
       final idc = _selectedClient!.idc.toInt().toString();
-      final updated =
-          await ref.read(clientesApiProvider).updateCliente(idc, payload);
+      final updated = await ref
+          .read(clientesApiProvider)
+          .updateCliente(idc, payload, vista: _vista);
       setState(() {
         _selectedClient = updated;
         _applyCliente(updated);
       });
-      _refreshClients();
+      _refreshClients(filter);
       _showMessage('Registro actualizado correctamente.');
     } catch (error) {
       final msg = apiErrorMessage(error, fallback: 'No se pudo guardar');
@@ -632,8 +794,8 @@ class _FacturaMttoClientePageState
     }
   }
 
-  void _refreshClients() {
-    ref.invalidate(facturaClientesProvider(_currentFilter));
+  void _refreshClients(FacturaClientesFilter filter) {
+    ref.invalidate(facturaClientesProvider(filter));
   }
 
   List<FactClientShpModel> _filter(List<FactClientShpModel> clientes) {
@@ -661,8 +823,12 @@ class _FacturaMttoClientePageState
     final v = (value ?? '').trim().toUpperCase();
     if (v.isEmpty) return 'Requerido';
     if (v == 'XAXX010101000' || v == 'XEXX010101000') return null;
-    final moral = RegExp(r'^[A-Z&Ñ]{3}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$');
-    final fisica = RegExp(r'^[A-Z&Ñ]{4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$');
+    final moral = RegExp(
+      r'^[A-Z&Ñ]{3}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$',
+    );
+    final fisica = RegExp(
+      r'^[A-Z&Ñ]{4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$',
+    );
     if (moral.hasMatch(v) || fisica.hasMatch(v)) return null;
     return 'RFC inválido';
   }
@@ -778,13 +944,42 @@ class _FacturaClientesList extends StatelessWidget {
             color: Colors.grey.shade200,
             child: const Row(
               children: [
-                SizedBox(width: 70, child: Text('SUC', style: TextStyle(fontWeight: FontWeight.w600))),
+                SizedBox(
+                  width: 70,
+                  child: Text(
+                    'SUC',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
                 SizedBox(width: 8),
-                SizedBox(width: 120, child: Text('IDC', style: TextStyle(fontWeight: FontWeight.w600))),
+                SizedBox(
+                  width: 120,
+                  child: Text(
+                    'IDC',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
                 SizedBox(width: 8),
-                Expanded(child: Text('NOMBRE O RAZÓN SOCIAL', style: TextStyle(fontWeight: FontWeight.w600))),
-                SizedBox(width: 140, child: Text('RFC', style: TextStyle(fontWeight: FontWeight.w600))),
-                SizedBox(width: 120, child: Text('NCEL', style: TextStyle(fontWeight: FontWeight.w600))),
+                Expanded(
+                  child: Text(
+                    'NOMBRE O RAZÓN SOCIAL',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                SizedBox(
+                  width: 140,
+                  child: Text(
+                    'RFC',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                SizedBox(
+                  width: 120,
+                  child: Text(
+                    'NCEL',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
               ],
             ),
           ),
@@ -799,7 +994,10 @@ class _FacturaClientesList extends StatelessWidget {
                   onTap: () => onSelect(cliente),
                   child: Container(
                     color: selectedRow ? Colors.blue.shade50 : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     child: Row(
                       children: [
                         SizedBox(width: 70, child: Text(cliente.suc ?? '-')),
@@ -839,7 +1037,13 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 140, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
           Expanded(child: Text(value)),
         ],
       ),
@@ -862,7 +1066,10 @@ class _LabeledField extends StatelessWidget {
         children: [
           SizedBox(
             width: 180,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
           Expanded(child: child),
         ],

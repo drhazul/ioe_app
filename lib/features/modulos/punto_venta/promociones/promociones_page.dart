@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_controller.dart';
+import '../../../masterdata/access/access_models.dart';
+import '../../../masterdata/access/access_providers.dart';
 import 'promociones_models.dart';
 import 'promociones_providers.dart';
 
@@ -29,10 +31,35 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final permissionAsync = ref.watch(
+      effectiveFrontCrudPermissionProvider(
+        EffectiveFrontCrudQuery(
+          frontCode: 'PV_PROMO_GES',
+          backendCode: 'promociones',
+        ),
+      ),
+    );
+    final permission = permissionAsync.asData?.value;
+    if (permission == null || !permission.canRead) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Gestión de promociones')),
+        body: permissionAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('No se pudieron consultar permisos: $error'),
+            ),
+          ),
+          data: (_) => const Center(
+            child: Text('No tienes permiso de lectura para promociones.'),
+          ),
+        ),
+      );
+    }
+
     final auth = ref.watch(authControllerProvider);
-    final isAdmin =
-        (auth.roleId ?? 0) == 1 ||
-        (auth.username ?? '').trim().toUpperCase() == 'ADMIN';
+    final isAdmin = auth.isAdmin;
     final asyncItems = ref.watch(promocionesListProvider);
     final sucOptionsAsync = ref.watch(promoSucursalesProvider);
     final tipoOptionsAsync = ref.watch(promoTiposPromocionProvider);
@@ -98,13 +125,20 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _createPromocion,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: permission.canCreate
+          ? FloatingActionButton(
+              onPressed: _createPromocion,
+              child: const Icon(Icons.add),
+            )
+          : null,
       body: asyncItems.when(
-        data: (items) =>
-            _buildList(items, sucOptions, tipoOptions, isAdmin: isAdmin),
+        data: (items) => _buildList(
+          items,
+          sucOptions,
+          tipoOptions,
+          isAdmin: isAdmin,
+          permission: permission,
+        ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('Error: $error')),
       ),
@@ -116,6 +150,7 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
     List<CatalogTextOptionModel> sucOptions,
     List<CatalogOptionModel> tipoOptions, {
     required bool isAdmin,
+    required EffectiveFrontCrudPermission permission,
   }) {
     final term = _searchApplied.trim().toLowerCase();
     final filtered =
@@ -184,6 +219,7 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
                 index: entry.key,
                 total: filtered.length,
                 isAdmin: isAdmin,
+                permission: permission,
               ),
             ),
         ],
@@ -196,6 +232,7 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
     required int index,
     required int total,
     required bool isAdmin,
+    required EffectiveFrontCrudPermission permission,
   }) {
     final color = item.isActive ? Colors.green : Colors.red;
     final vig =
@@ -227,41 +264,46 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton.icon(
-                onPressed: () => _editPromocion(item),
-                icon: const Icon(Icons.edit),
-                label: const Text('Editar'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _configPromocion(item),
-                icon: const Icon(Icons.settings),
-                label: const Text('Configuración'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _inactivarPromocion(item),
-                icon: const Icon(Icons.pause_circle_outline),
-                label: const Text('Inactivar'),
-              ),
-              if (isAdmin)
+              if (permission.canUpdate)
+                OutlinedButton.icon(
+                  onPressed: () => _editPromocion(item),
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Editar'),
+                ),
+              if (permission.canCreate && permission.canUpdate)
+                OutlinedButton.icon(
+                  onPressed: () => _configPromocion(item, permission),
+                  icon: const Icon(Icons.settings),
+                  label: const Text('Configuración'),
+                ),
+              if (permission.canDelete)
+                OutlinedButton.icon(
+                  onPressed: () => _inactivarPromocion(item),
+                  icon: const Icon(Icons.pause_circle_outline),
+                  label: const Text('Inactivar'),
+                ),
+              if (isAdmin && permission.canDelete)
                 OutlinedButton.icon(
                   onPressed: () => _eliminarPromocion(item),
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Eliminar'),
                 ),
-              OutlinedButton.icon(
-                onPressed: index <= 0
-                    ? null
-                    : () => _movePrioridad(item, index - 1),
-                icon: const Icon(Icons.arrow_upward),
-                label: const Text('Subir'),
-              ),
-              OutlinedButton.icon(
-                onPressed: index >= (total - 1)
-                    ? null
-                    : () => _movePrioridad(item, index + 1),
-                icon: const Icon(Icons.arrow_downward),
-                label: const Text('Bajar'),
-              ),
+              if (permission.canUpdate) ...[
+                OutlinedButton.icon(
+                  onPressed: index <= 0
+                      ? null
+                      : () => _movePrioridad(item, index - 1),
+                  icon: const Icon(Icons.arrow_upward),
+                  label: const Text('Subir'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: index >= (total - 1)
+                      ? null
+                      : () => _movePrioridad(item, index + 1),
+                  icon: const Icon(Icons.arrow_downward),
+                  label: const Text('Bajar'),
+                ),
+              ],
             ],
           ),
         ],
@@ -336,10 +378,17 @@ class _PromocionesPageState extends ConsumerState<PromocionesPage> {
     }
   }
 
-  Future<void> _configPromocion(PromocionModel item) async {
+  Future<void> _configPromocion(
+    PromocionModel item,
+    EffectiveFrontCrudPermission permission,
+  ) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => _ConfigDialog(item: item),
+      builder: (_) => _ConfigDialog(
+        item: item,
+        canCreate: permission.canCreate,
+        canUpdate: permission.canUpdate,
+      ),
     );
     ref.invalidate(promoConfigProvider(item.idProm));
     ref.invalidate(promocionesListProvider);
@@ -773,8 +822,14 @@ class _PromocionDialogState extends State<_PromocionDialog> {
 }
 
 class _ConfigDialog extends ConsumerStatefulWidget {
-  const _ConfigDialog({required this.item});
+  const _ConfigDialog({
+    required this.item,
+    required this.canCreate,
+    required this.canUpdate,
+  });
   final PromocionModel item;
+  final bool canCreate;
+  final bool canUpdate;
 
   @override
   ConsumerState<_ConfigDialog> createState() => _ConfigDialogState();
@@ -982,7 +1037,9 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
             children: [
               if (widget.item.tProm?.trim().toUpperCase() == 'RIFA') ...[
                 OutlinedButton.icon(
-                  onPressed: _saving ? null : _configurarRifa,
+                  onPressed: _saving || !widget.canCreate || !widget.canUpdate
+                      ? null
+                      : _configurarRifa,
                   icon: const Icon(Icons.confirmation_number_outlined),
                   label: const Text('Importes de rifa'),
                 ),
@@ -1026,7 +1083,7 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
-                    onPressed: _addTipoBeneficio,
+                    onPressed: widget.canCreate ? _addTipoBeneficio : null,
                     icon: const Icon(Icons.add),
                     label: const Text('Agregar tipo'),
                   ),
@@ -1408,7 +1465,9 @@ class _ConfigDialogState extends ConsumerState<_ConfigDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _save,
+          onPressed: _saving || !widget.canCreate || !widget.canUpdate
+              ? null
+              : _save,
           child: const Text('Guardar configuración'),
         ),
       ],
