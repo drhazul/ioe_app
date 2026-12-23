@@ -41,7 +41,7 @@ class _VentasRiesgoClientesPageState
     _filtros = VentasFiltros(
       desde: DateTime(now.year, 1, 1),
       hasta: DateTime(now.year, now.month, now.day),
-      granularidad: 'MENSUAL',
+      granularidad: 'ANUAL',
     );
   }
 
@@ -172,6 +172,31 @@ class _VentasRiesgoClientesPageState
                   .toList(),
               onChanged: (value) => setState(
                 () => _filtros = _filtros.copyWith(suc: value ?? ''),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 170,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('granularidad-${_filtros.granularidad}'),
+              initialValue: _filtros.granularidad,
+              decoration: const InputDecoration(labelText: 'Desglose'),
+              items: const [
+                DropdownMenuItem(value: 'ANUAL', child: Text('Anual / meses')),
+                DropdownMenuItem(
+                  value: 'MENSUAL',
+                  child: Text('Mensual / días'),
+                ),
+                DropdownMenuItem(
+                  value: 'SEMANAL',
+                  child: Text('Semanal / días'),
+                ),
+                DropdownMenuItem(value: 'DIARIO', child: Text('Diario')),
+              ],
+              onChanged: (value) => setState(
+                () => _filtros = _filtros.copyWith(
+                  granularidad: value ?? 'ANUAL',
+                ),
               ),
             ),
           ),
@@ -631,178 +656,255 @@ class _VentasRiesgoClientesPageState
         padding: const EdgeInsets.all(12),
         child: SizedBox(
           height: 560,
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(
-              dragDevices: {
-                ...ScrollConfiguration.of(context).dragDevices,
-                PointerDeviceKind.mouse,
-              },
-            ),
-            child: Scrollbar(
-              controller: _matrixHorizontalController,
-              thumbVisibility: true,
-              trackVisibility: true,
-              scrollbarOrientation: ScrollbarOrientation.top,
-              notificationPredicate: (notification) =>
-                  notification.metrics.axis == Axis.horizontal,
-              child: SingleChildScrollView(
-                controller: _matrixHorizontalController,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(top: 14, bottom: 14),
-                child: SizedBox(
-                  width: matrixWidth,
-                  height: 532,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _matrixRow(
-                        background: const Color(0xffe7edf5),
-                        cells: [
-                          _matrixCell('NIVEL', levelWidth, bold: true),
-                          _matrixCell('CLIENTE', clientWidth, bold: true),
-                          _matrixCell('SUCURSAL', branchWidth, bold: true),
-                          _matrixCell('ACTUAL', amountWidth, bold: true),
-                          _matrixCell('COMPARACIÓN', amountWidth, bold: true),
-                          _matrixCell('AÑO ANTERIOR', amountWidth, bold: true),
-                          _matrixCell('VARIACIÓN', variationWidth, bold: true),
-                          _matrixCell('PÉRDIDA', amountWidth, bold: true),
-                          _matrixCell('DÍAS SIN COMPRA', daysWidth, bold: true),
-                          _matrixCell(
-                            'ÚLTIMA COMPRA',
-                            lastPurchaseWidth,
-                            bold: true,
-                          ),
-                          _matrixCell('MOTIVO', reasonWidth, bold: true),
-                        ],
-                      ),
-                      Expanded(
-                        child: Scrollbar(
-                          controller: _matrixVerticalController,
-                          thumbVisibility: true,
-                          trackVisibility: true,
-                          child: ListView.builder(
-                            controller: _matrixVerticalController,
-                            itemCount: clientes.length + 1,
-                            itemExtent: 56,
-                            itemBuilder: (context, index) {
-                              if (index == clientes.length) {
-                                return _matrixRow(
-                                  background: const Color(0xffd9e4f2),
-                                  cells: [
-                                    _matrixCell('', levelWidth),
-                                    _matrixCell(
-                                      'TOTAL VISIBLE',
-                                      clientWidth,
-                                      bold: true,
-                                    ),
-                                    _matrixCell('', branchWidth),
-                                    _matrixCell(
-                                      _money(
-                                        clientes.fold<double>(
-                                          0,
-                                          (sum, row) => sum + row.actual,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text(
+                  'Haz clic en un cliente para abrir su análisis individual.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+              Expanded(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: {
+                      ...ScrollConfiguration.of(context).dragDevices,
+                      PointerDeviceKind.mouse,
+                    },
+                  ),
+                  child: Scrollbar(
+                    controller: _matrixHorizontalController,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    scrollbarOrientation: ScrollbarOrientation.top,
+                    notificationPredicate: (notification) =>
+                        notification.metrics.axis == Axis.horizontal,
+                    child: SingleChildScrollView(
+                      controller: _matrixHorizontalController,
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(top: 14, bottom: 14),
+                      child: SizedBox(
+                        width: matrixWidth,
+                        height: 532,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _matrixRow(
+                              background: const Color(0xffe7edf5),
+                              cells: [
+                                _matrixCell('NIVEL', levelWidth, bold: true),
+                                _matrixCell('CLIENTE', clientWidth, bold: true),
+                                _matrixCell(
+                                  'SUCURSAL',
+                                  branchWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell('ACTUAL', amountWidth, bold: true),
+                                _matrixCell(
+                                  'COMPARACIÓN',
+                                  amountWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell(
+                                  'AÑO ANTERIOR',
+                                  amountWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell(
+                                  'VARIACIÓN',
+                                  variationWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell('PÉRDIDA', amountWidth, bold: true),
+                                _matrixCell(
+                                  'DÍAS SIN COMPRA',
+                                  daysWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell(
+                                  'ÚLTIMA COMPRA',
+                                  lastPurchaseWidth,
+                                  bold: true,
+                                ),
+                                _matrixCell('MOTIVO', reasonWidth, bold: true),
+                              ],
+                            ),
+                            Expanded(
+                              child: Scrollbar(
+                                controller: _matrixVerticalController,
+                                thumbVisibility: true,
+                                trackVisibility: true,
+                                child: ListView.builder(
+                                  controller: _matrixVerticalController,
+                                  itemCount: clientes.length + 1,
+                                  itemExtent: 56,
+                                  itemBuilder: (context, index) {
+                                    if (index == clientes.length) {
+                                      return _matrixRow(
+                                        background: const Color(0xffd9e4f2),
+                                        cells: [
+                                          _matrixCell('', levelWidth),
+                                          _matrixCell(
+                                            'TOTAL VISIBLE',
+                                            clientWidth,
+                                            bold: true,
+                                          ),
+                                          _matrixCell('', branchWidth),
+                                          _matrixCell(
+                                            _money(
+                                              clientes.fold<double>(
+                                                0,
+                                                (sum, row) => sum + row.actual,
+                                              ),
+                                            ),
+                                            amountWidth,
+                                            bold: true,
+                                          ),
+                                          _matrixCell(
+                                            _money(
+                                              clientes.fold<double>(
+                                                0,
+                                                (sum, row) =>
+                                                    sum + row.anterior,
+                                              ),
+                                            ),
+                                            amountWidth,
+                                            bold: true,
+                                          ),
+                                          _matrixCell('', amountWidth),
+                                          _matrixCell('', variationWidth),
+                                          _matrixCell(
+                                            _money(
+                                              clientes.fold<double>(
+                                                0,
+                                                (sum, row) => sum + row.perdida,
+                                              ),
+                                            ),
+                                            amountWidth,
+                                            bold: true,
+                                          ),
+                                          _matrixCell('', daysWidth),
+                                          _matrixCell('', lastPurchaseWidth),
+                                          _matrixCell('', reasonWidth),
+                                        ],
+                                      );
+                                    }
+                                    final row = clientes[index];
+                                    return _matrixRow(
+                                      background: index.isEven
+                                          ? null
+                                          : const Color(0xfff7f9fc),
+                                      onTap: () => _openClientAnalysis(row),
+                                      cells: [
+                                        _matrixCell(
+                                          row.nivel,
+                                          levelWidth,
+                                          bold: true,
+                                          color: _levelColor(row.nivel),
                                         ),
-                                      ),
-                                      amountWidth,
-                                      bold: true,
-                                    ),
-                                    _matrixCell(
-                                      _money(
-                                        clientes.fold<double>(
-                                          0,
-                                          (sum, row) => sum + row.anterior,
+                                        _matrixCell(
+                                          '${row.cliente} · ID: ${row.idc ?? '—'}',
+                                          clientWidth,
                                         ),
-                                      ),
-                                      amountWidth,
-                                      bold: true,
-                                    ),
-                                    _matrixCell('', amountWidth),
-                                    _matrixCell('', variationWidth),
-                                    _matrixCell(
-                                      _money(
-                                        clientes.fold<double>(
-                                          0,
-                                          (sum, row) => sum + row.perdida,
+                                        _matrixCell(
+                                          row.suc ?? '—',
+                                          branchWidth,
                                         ),
-                                      ),
-                                      amountWidth,
-                                      bold: true,
-                                    ),
-                                    _matrixCell('', daysWidth),
-                                    _matrixCell('', lastPurchaseWidth),
-                                    _matrixCell('', reasonWidth),
-                                  ],
-                                );
-                              }
-                              final row = clientes[index];
-                              return _matrixRow(
-                                background: index.isEven
-                                    ? null
-                                    : const Color(0xfff7f9fc),
-                                cells: [
-                                  _matrixCell(
-                                    row.nivel,
-                                    levelWidth,
-                                    bold: true,
-                                    color: _levelColor(row.nivel),
-                                  ),
-                                  _matrixCell(
-                                    '${row.cliente} · ID: ${row.idc ?? '—'}',
-                                    clientWidth,
-                                  ),
-                                  _matrixCell(row.suc ?? '—', branchWidth),
-                                  _matrixCell(_money(row.actual), amountWidth),
-                                  _matrixCell(
-                                    _money(row.anterior),
-                                    amountWidth,
-                                  ),
-                                  _matrixCell(
-                                    _money(row.anioAnterior),
-                                    amountWidth,
-                                  ),
-                                  _matrixCell(
-                                    '${row.variacion.toStringAsFixed(1)}%',
-                                    variationWidth,
-                                    color: row.variacion < 0
-                                        ? const Color(0xffb42318)
-                                        : const Color(0xff15803d),
-                                  ),
-                                  _matrixCell(_money(row.perdida), amountWidth),
-                                  _matrixCell(
-                                    row.diasSinCompra?.toString() ?? '—',
-                                    daysWidth,
-                                  ),
-                                  _matrixCell(
-                                    row.ultimaCompra ?? '—',
-                                    lastPurchaseWidth,
-                                  ),
-                                  _matrixCell(row.motivo, reasonWidth),
-                                ],
-                              );
-                            },
-                          ),
+                                        _matrixCell(
+                                          _money(row.actual),
+                                          amountWidth,
+                                        ),
+                                        _matrixCell(
+                                          _money(row.anterior),
+                                          amountWidth,
+                                        ),
+                                        _matrixCell(
+                                          _money(row.anioAnterior),
+                                          amountWidth,
+                                        ),
+                                        _matrixCell(
+                                          '${row.variacion.toStringAsFixed(1)}%',
+                                          variationWidth,
+                                          color: row.variacion < 0
+                                              ? const Color(0xffb42318)
+                                              : const Color(0xff15803d),
+                                        ),
+                                        _matrixCell(
+                                          _money(row.perdida),
+                                          amountWidth,
+                                        ),
+                                        _matrixCell(
+                                          row.diasSinCompra?.toString() ?? '—',
+                                          daysWidth,
+                                        ),
+                                        _matrixCell(
+                                          row.ultimaCompra ?? '—',
+                                          lastPurchaseWidth,
+                                        ),
+                                        _matrixCell(row.motivo, reasonWidth),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _matrixRow({required List<Widget> cells, Color? background}) =>
-      Container(
-        height: 56,
-        decoration: BoxDecoration(
-          color: background,
-          border: const Border(bottom: BorderSide(color: Color(0xffd5dfeb))),
-        ),
-        child: Row(children: cells),
-      );
+  Widget _matrixRow({
+    required List<Widget> cells,
+    Color? background,
+    VoidCallback? onTap,
+  }) {
+    final row = Container(
+      height: 56,
+      decoration: BoxDecoration(
+        color: background,
+        border: const Border(bottom: BorderSide(color: Color(0xffd5dfeb))),
+      ),
+      child: Row(children: cells),
+    );
+    if (onTap == null) return row;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: const Color(0xffeaf2fb),
+        child: row,
+      ),
+    );
+  }
+
+  void _openClientAnalysis(VentasRiesgoCliente row) {
+    final id = row.idc?.trim() ?? '';
+    if (id.isEmpty) return;
+    final query = <String, String>{
+      'cliente': row.cliente,
+      'desde': _formatDate(_filtros.desde),
+      'hasta': _formatDate(_filtros.hasta),
+      'granularidad': _filtros.granularidad,
+      if (_filtros.suc.isNotEmpty) 'suc': _filtros.suc,
+    };
+    context.push(
+      Uri(
+        path: '/modulos/ventas/clientes/analisis/$id',
+        queryParameters: query,
+      ).toString(),
+    );
+  }
 
   Widget _matrixCell(
     String value,
