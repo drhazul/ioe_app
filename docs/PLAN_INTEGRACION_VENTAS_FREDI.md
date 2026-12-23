@@ -9,7 +9,7 @@
 
 ## Integración ejecutada
 
-1. Referencias remotas verificadas al cierre: Front `origin/modificaciones-fredi` = `d1448e11d36dbfe02a3a19341c7953926fac655c`; API = `84e4aa594ff4ebf3cadb18249ec623eff58133c7`. Destinos locales siguen en `modificaciones_preproduccion`: Front `e081225`, API `56b4318`.
+1. Referencias remotas verificadas al cierre: Front `origin/modificaciones-fredi` = `d1448e11d36dbfe02a3a19341c7953926fac655c`; API = `84e4aa594ff4ebf3cadb18249ec623eff58133c7`. Base local previa a integrar: Front `e081225`, API `56b4318`. Resultado local: Front `474a55c`, API `0152ad0`, ambos en `modificaciones_preproduccion`.
 2. El destino ya contenía el módulo Ventas y su control local CRUD. Se conservaron sus providers, rutas y autorización por Front/Backend; se incorporó el cambio funcional aplicable de análisis de riesgo: agrupación temporal y apertura del análisis individual desde la matriz. No se reemplazó el módulo completo de Fredi.
 3. API: se integraron el detalle de ventas por cliente/producto y las hojas de resumen/detalle Excel. Pagos se agrupan por folio para no multiplicar las partidas; el conteo global usa folios distintos y los periodos del detalle siguen los ya normalizados por la matriz.
 4. Seguridad: se conserva `AccessService` y el par `MOD_VENTAS`/`MOD_VENTAS`. El acceso total requiere asignación explícita; el servicio espera esa comprobación antes de decidir alcance. El alcance limitado sale de asignaciones activas de `USR_MOD_SUC` para `MOD_VENTAS`; se retiró del flujo integrado la concesión implícita por rol o por listas de sucursales.

@@ -2,7 +2,7 @@
 
 ## Estado técnico actual — 2026-12-23
 
-**Integración técnica: 100% completada.** Se verificaron al cierre los heads remotos: Front `d1448e11d36dbfe02a3a19341c7953926fac655c` y API `84e4aa594ff4ebf3cadb18249ec623eff58133c7`, coinciden con los SHAs revisados. Destinos locales: Front `modificaciones_preproduccion` en `e081225`; API en `56b4318`. No hubo push ni despliegue.
+**Integración técnica: 100% completada.** Se verificaron al cierre los heads remotos: Front `d1448e11d36dbfe02a3a19341c7953926fac655c` y API `84e4aa594ff4ebf3cadb18249ec623eff58133c7`, coinciden con los SHAs revisados. Bases locales: Front `e081225`, API `56b4318`. Commits locales de resultado: Front `474a55c`, API `0152ad0`; ambos siguen en `modificaciones_preproduccion`. No hubo push ni despliegue.
 
 ### Resultado y validación final
 
