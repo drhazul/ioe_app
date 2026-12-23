@@ -65,6 +65,7 @@ class TraspasoAlmacen {
     this.documentoEntradaFuente = '',
     this.documentoSalidaFuente = '',
     this.articulosConfirmados = true,
+    this.colaboradorRecibio = '',
   });
 
   final String doc;
@@ -80,6 +81,7 @@ class TraspasoAlmacen {
   final String documentoEntradaFuente;
   final String documentoSalidaFuente;
   final bool articulosConfirmados;
+  final String colaboradorRecibio;
 
   bool get tieneDocumentoFuente =>
       documentoEntradaFuente.isNotEmpty || documentoSalidaFuente.isNotEmpty;
@@ -99,7 +101,13 @@ class TraspasoAlmacen {
       fecha: rawDate == null ? null : DateTime.tryParse(rawDate.toString()),
       documentoEntradaFuente: _text(json['DOC_ENT'] ?? json['docEnt']),
       documentoSalidaFuente: _text(json['DOC_SAL'] ?? json['docSal']),
-      articulosConfirmados: _bool(json['CONF_ART'] ?? json['confArt'], fallback: true),
+      articulosConfirmados: _bool(
+        json['CONF_ART'] ?? json['confArt'],
+        fallback: true,
+      ),
+      colaboradorRecibio: _text(
+        json['COLABORADOR_RECIBIO'] ?? json['colaboradorRecibio'],
+      ),
     );
   }
 }
@@ -119,6 +127,8 @@ class TraspasoAlmacenArticulo {
     required this.costo,
     required this.importe,
     this.seleccionado = true,
+    this.colaboradorId = '',
+    this.colaboradorRecibio = '',
   });
 
   final int id;
@@ -135,6 +145,8 @@ class TraspasoAlmacenArticulo {
   // Importe extendido (cantidad por costo), usado para el total del documento.
   final double importe;
   final bool seleccionado;
+  final String colaboradorId;
+  final String colaboradorRecibio;
 
   factory TraspasoAlmacenArticulo.fromJson(Map<String, dynamic> json) =>
       TraspasoAlmacenArticulo(
@@ -154,7 +166,14 @@ class TraspasoAlmacenArticulo {
         existenciaDestino: _number(json['EXIST_DEST'] ?? json['exist_dest']),
         costo: _number(json['IMP'] ?? json['imp']),
         importe: _number(json['TOTAL'] ?? json['total']),
-        seleccionado: _bool(json['INCLUIDO'] ?? json['incluido'], fallback: true),
+        seleccionado: _bool(
+          json['INCLUIDO'] ?? json['incluido'],
+          fallback: true,
+        ),
+        colaboradorId: _text(json['COLABORADOR_ID'] ?? json['colaboradorId']),
+        colaboradorRecibio: _text(
+          json['COLABORADOR_RECIBIO'] ?? json['colaboradorRecibio'],
+        ),
       );
 }
 
