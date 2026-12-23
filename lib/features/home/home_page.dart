@@ -538,9 +538,17 @@ class _ModuleRow extends StatelessWidget {
         moduloCode == 'MERMA') {
       return '/modulos/merma/gestion';
     }
-    if (moduloCode == 'DAT_JAA_TRAS' ||
-        moduloCode == 'TRASPASOS_ALMACENES') {
+    if (moduloCode == 'DAT_JAA_TRAS' || moduloCode == 'TRASPASOS_ALMACENES') {
       return '/modulos/traspasos-almacenes';
+    }
+    if (moduloCode == 'DAT_JAO_INSUMO' || moduloCode == 'JAO_INSUMO') {
+      return '/modulos/taller/insumos';
+    }
+    if (moduloCode == 'DAT_JAO_INSUMO_MAQUILADO') {
+      return '/modulos/taller/insumos-maquilado';
+    }
+    if (moduloCode == 'DAT_JAO_INSUMO_BISELADO') {
+      return '/modulos/taller/insumos-biselado';
     }
     if (moduloCode == 'DAT_JAA_TRAN' ||
         moduloCode == 'TRANSFERENCIAS' ||
