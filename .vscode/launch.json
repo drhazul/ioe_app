@@ -7,14 +7,18 @@
       "type": "dart",
       "deviceId": "chrome",
       "args": [
-        "--wasm"
+        "--wasm",
+        "--web-browser-flag=--disable-gpu"
       ]
     },
     {
       "name": "Flutter Web (Chrome, JS)",
       "request": "launch",
       "type": "dart",
-      "deviceId": "chrome"
+      "deviceId": "chrome",
+      "args": [
+        "--web-browser-flag=--disable-gpu"
+      ]
     }
   ]
 }
