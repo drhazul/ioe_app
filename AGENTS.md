@@ -1,5 +1,7 @@
 # Instrucciones de agente para ioe_app
 
+Catálogo DAT_ART: modificación masiva de UPC con vista previa y conflictos, requiere API y SQL contrato 2. Detalles en `docs/modules/inventarios/README.md`; SQL y API local activos en desarrollo; UAT pendiente.
+
 ## Editor de jerarquías JRQ
 - Pantalla en `lib/features/modulos/catalogo/jerarquias`, ruta `/catalogo/jerarquias`, con entrada desde DAT_ART.
 - Comprobar R del par `DAT_JAA_CAT`/`jrq` antes de cargar maestros; backend valida también cada operación.

@@ -16,7 +16,9 @@ class CotizacionesApi {
   Future<List<OperadorCaja>> fetchOperadores() async {
     final res = await dio.get('/pvctrfolasvr/operadores');
     return ((res.data as Map)['items'] as List)
-        .map((row) => OperadorCaja.fromJson(Map<String, dynamic>.from(row as Map)))
+        .map(
+          (row) => OperadorCaja.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
         .toList();
   }
 
@@ -77,6 +79,8 @@ class CotizacionesApi {
     String? ter,
     String? suc,
     String? opv,
+    int? cliente,
+    String? requestId,
   }) async {
     final payload = <String, dynamic>{};
     final terTrim = (ter ?? '').trim();
@@ -85,6 +89,8 @@ class CotizacionesApi {
     if (terTrim.isNotEmpty) payload['TER'] = terTrim;
     if (sucTrim.isNotEmpty) payload['SUC'] = sucTrim;
     if (opvTrim.isNotEmpty) payload['OPV'] = opvTrim;
+    if (cliente != null) payload['CLIEN'] = cliente;
+    if (requestId != null) payload['REQUEST_ID'] = requestId;
     final res = await dio.post('/pvctrfolasvr/auto', data: payload);
     return PvCtrFolAsvrModel.fromJson(
       Map<String, dynamic>.from(res.data as Map),

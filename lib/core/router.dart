@@ -109,6 +109,7 @@ import '../features/modulos/transferencias/presentation/pages/transferencia_deta
 import '../features/modulos/transferencias/presentation/pages/transferencias_page.dart';
 import '../features/modulos/transferencias/presentation/pages/transferencias_reportes_page.dart';
 import '../features/modulos/traspasos_almacenes/presentation/pages/traspasos_almacenes_page.dart';
+import '../features/modulos/taller/insumos/dat_jao_insumo_page.dart';
 import '../features/modulos/sugeridos/presentation/pages/ordenes_compra_page.dart';
 import '../features/modulos/sugeridos/presentation/pages/sugeridos_page.dart';
 import '../features/modulos/recepciones/presentation/pages/recepciones_page.dart';
@@ -488,9 +489,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: 'datos-maestros',
-                builder: (c, s) => const TotalAccessPage(
-                  DatosMaestrosScreen(),
-                ),
+                builder: (c, s) => const TotalAccessPage(DatosMaestrosScreen()),
               ),
               GoRoute(
                 path: 'parametros',
@@ -733,6 +732,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'modulos/traspasos-almacenes',
             builder: (c, s) => const TraspasosAlmacenesPage(),
+          ),
+          GoRoute(
+            path: 'modulos/taller/insumos',
+            builder: (c, s) => const DatJaoInsumoPage(),
+          ),
+          GoRoute(
+            path: 'modulos/taller/insumos-maquilado',
+            builder: (c, s) => const DatJaoInsumoPage(tipo: 'MAQUILADO'),
+          ),
+          GoRoute(
+            path: 'modulos/taller/insumos-biselado',
+            builder: (c, s) => const DatJaoInsumoPage(tipo: 'BISELADO'),
           ),
           GoRoute(
             path: 'modulos/transferencias',

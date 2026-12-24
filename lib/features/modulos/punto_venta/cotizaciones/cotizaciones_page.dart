@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ioe_app/core/app_theme.dart';
+import 'package:ioe_app/core/api_error.dart';
+import 'package:ioe_app/core/auth/auth_controller.dart';
 import 'package:ioe_app/core/terminal_name.dart';
 import 'package:ioe_app/features/masterdata/access/access_permission_refresh.dart';
 import 'package:ioe_app/features/masterdata/sucursales/sucursales_providers.dart';
 import 'package:ioe_app/features/modulos/punto_venta/admin_opv_selector.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/clientes_models.dart';
 import 'package:ioe_app/features/modulos/punto_venta/clientes/clientes_providers.dart';
+import 'package:uuid/uuid.dart';
 
+import 'cotizacion_creacion_pendiente.dart';
 import 'cotizaciones_models.dart';
 import 'cotizaciones_providers.dart';
 import 'cotizaciones_date.dart';
@@ -28,6 +33,7 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
   bool _isAdmin = false;
   bool _canCreate = false;
   bool _canUpdate = false;
+  bool _creating = false;
   bool _scopeError = false;
   List<String> _branches = const [];
   String? _userSuc;
@@ -89,7 +95,9 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _canCreate ? () => _confirmCreate(context, ref) : null,
+        onPressed: _canCreate && !_creating
+            ? () => _confirmCreate(context, ref)
+            : null,
         child: const Icon(Icons.add),
       ),
       body: Container(
@@ -246,6 +254,79 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
   }
 
   Future<void> _confirmCreate(BuildContext context, WidgetRef ref) async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      final userId = ref.read(authControllerProvider).userId;
+      if (userId == null) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'No se pudo identificar al usuario. Inicia sesión nuevamente.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      final storage = CotizacionCreacionStorage();
+      final previous = await storage.load(userId);
+      if (!context.mounted) return;
+      if (previous != null) {
+        final action = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Solicitud sin confirmar'),
+            content: Text(
+              'Hay una solicitud anterior para ${previous.suc}, operador ${previous.opv} y cliente ${previous.cliente}. Recupera su resultado para evitar duplicados. Si ya revisaste la lista, puedes descartarla.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'discard'),
+                child: const Text('Ya revisé; descartar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, 'recover'),
+                child: const Text('Recuperar'),
+              ),
+            ],
+          ),
+        );
+        if (action == 'discard') {
+          await storage.clear(userId);
+          if (context.mounted) ref.invalidate(cotizacionesListProvider);
+        } else if (action == 'recover' && context.mounted) {
+          await _sendPending(context, ref, storage, userId, previous);
+        }
+        return;
+      }
+      await _confirmNewCreate(context, ref, storage, userId);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo preparar la recuperación de la solicitud. Revisa el almacenamiento del navegador.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _confirmNewCreate(
+    BuildContext context,
+    WidgetRef ref,
+    CotizacionCreacionStorage storage,
+    int userId,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -295,24 +376,70 @@ class _CotizacionesPageState extends ConsumerState<CotizacionesPage> {
     );
     if (cliente == null) return;
     if (!context.mounted) return;
-
     final terminal = _resolveTerminalName(opv: opv, suc: suc);
+    final pending = CotizacionCreacionPendiente(
+      requestId: const Uuid().v4(),
+      suc: suc,
+      opv: opv,
+      terminal: terminal,
+      cliente: cliente.idc.toInt(),
+    );
+    await storage.save(userId, pending);
+    if (!context.mounted) return;
+    await _sendPending(context, ref, storage, userId, pending);
+  }
+
+  Future<void> _sendPending(
+    BuildContext context,
+    WidgetRef ref,
+    CotizacionCreacionStorage storage,
+    int userId,
+    CotizacionCreacionPendiente pending,
+  ) async {
     late final PvCtrFolAsvrModel created;
     try {
       created = await ref
           .read(cotizacionesApiProvider)
-          .createCotizacionAuto(ter: terminal, suc: suc, opv: opv);
-      await ref.read(cotizacionesApiProvider).updateCotizacion(created.idfol, {
-        'CLIEN': cliente.idc.toInt(),
-      });
+          .createCotizacionAuto(
+            ter: pending.terminal,
+            suc: pending.suc,
+            opv: pending.opv,
+            cliente: pending.cliente,
+            requestId: pending.requestId,
+          );
     } catch (e) {
       if (!context.mounted) return;
+      final unknown =
+          e is DioException &&
+          (e.response == null || (e.response?.statusCode ?? 0) >= 500);
+      if (unknown) ref.invalidate(cotizacionesListProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('No se pudo crear la cotización o asignar cliente: $e'),
+          content: Text(
+            unknown
+                ? 'No se confirmó la creación. Revisa la lista antes de volver a intentar.${e.response != null ? ' ${apiErrorMessage(e, fallback: '')}' : ''}'
+                : apiErrorMessage(
+                    e,
+                    fallback: 'No se pudo crear la cotización.',
+                  ),
+          ),
         ),
       );
       return;
+    }
+
+    try {
+      await storage.clear(userId);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cotización creada. La solicitud pendiente sigue guardada en este navegador; puedes recuperarla sin duplicarla.',
+            ),
+          ),
+        );
+      }
     }
 
     ref.invalidate(cotizacionesListProvider);
@@ -500,7 +627,9 @@ class _TopFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sucAsync = isAdmin ? ref.watch(sucursalesForFrontProvider('PV_CAJAS')) : null;
+    final sucAsync = isAdmin
+        ? ref.watch(sucursalesForFrontProvider('PV_CAJAS'))
+        : null;
     return Card(
       elevation: 0,
       child: Padding(

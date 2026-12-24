@@ -295,3 +295,7 @@ La UI conserva el contrato de cambio de contraseña y administración de usuario
 ## CRUD Front y sucursal — Conteos/Inventarios (2026-12-18)
 
 Inventarios consulta banderas por pareja Front `DAT_JAA_ALM` y Backend (`conteos`, `datcontctrl`, `datdetsvr`) y muestra acciones según R/C/U/D. Lista y formularios usan sucursales UMS; solo `accesoTotal` explícito permite elegir sucursales globalmente. Capturas conserva permisos y sucursales independientes `DAT_CONT_CAPTURA`/`capturas`. El detalle muestra sincronización solo con U en Conteos y R en Capturas. API rechaza igualmente cualquier petición no autorizada. Flutter 49/49 y Dart analyze sin incidencias después del gate final; Flutter web sirve en `127.0.0.1:64002`, con API local 3000. Vista autenticada y UAT aún pendientes.
+
+## Preproducción: modificación masiva DAT_ART
+
+La vista previa de cambios UPC consulta el catálogo y muestra conflictos antes de procesar. API y SQL compatibles activos en desarrollo; UAT pendiente. Ver `docs/modules/inventarios/README.md`.

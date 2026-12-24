@@ -48,15 +48,27 @@ class TraspasoArticuloFiltrosBar extends ConsumerStatefulWidget {
   const TraspasoArticuloFiltrosBar({
     super.key,
     required this.sucursal,
+    this.front = 'DAT_JAA_TRAS',
     required this.onApply,
     required this.onClear,
     this.busy = false,
+    this.sucursalOptions = const [],
+    this.onSucursalChanged,
+    this.initialDepa,
+    this.initialSubd,
+    this.autoApply = false,
   });
 
   final String sucursal;
+  final String front;
   final Future<void> Function(TraspasoArticuloFiltros filtros) onApply;
   final Future<void> Function() onClear;
   final bool busy;
+  final List<(String, String)> sucursalOptions;
+  final ValueChanged<String>? onSucursalChanged;
+  final double? initialDepa;
+  final double? initialSubd;
+  final bool autoApply;
 
   @override
   ConsumerState<TraspasoArticuloFiltrosBar> createState() =>
@@ -107,20 +119,7 @@ class _TraspasoArticuloFiltrosBarState
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SizedBox(
-            width: 125,
-            child: TextFormField(
-              initialValue: widget.sucursal,
-              readOnly: true,
-              decoration: const InputDecoration(
-                labelText: 'SUC',
-                border: OutlineInputBorder(),
-                isDense: true,
-                constraints: BoxConstraints.tightFor(height: 40),
-                contentPadding: EdgeInsets.symmetric(horizontal: 10),
-              ),
-            ),
-          ),
+          _sucursalFilter(),
           _dropdown<String>(
             width: 125,
             label: 'Buscar por',
@@ -235,6 +234,59 @@ class _TraspasoArticuloFiltrosBarState
     ],
   );
 
+  Widget _sucursalFilter() {
+    if (widget.sucursalOptions.isEmpty) {
+      return SizedBox(
+        width: 125,
+        child: TextFormField(
+          initialValue: widget.sucursal,
+          readOnly: true,
+          decoration: const InputDecoration(
+            labelText: 'SUC',
+            border: OutlineInputBorder(),
+            isDense: true,
+            constraints: BoxConstraints.tightFor(height: 40),
+            contentPadding: EdgeInsets.symmetric(horizontal: 10),
+          ),
+        ),
+      );
+    }
+    final options = [...widget.sucursalOptions];
+    if (widget.sucursal.isNotEmpty &&
+        !options.any((option) => option.$1 == widget.sucursal)) {
+      options.insert(0, (widget.sucursal, widget.sucursal));
+    }
+    final value = options.any((option) => option.$1 == widget.sucursal)
+        ? widget.sucursal
+        : '';
+    return SizedBox(
+      width: 150,
+      child: DropdownButtonFormField<String>(
+        initialValue: value,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'SUC',
+          border: OutlineInputBorder(),
+          isDense: true,
+          constraints: BoxConstraints.tightFor(height: 40),
+          contentPadding: EdgeInsets.symmetric(horizontal: 10),
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('Todas')),
+          ...options.map(
+            (option) => DropdownMenuItem(
+              value: option.$1,
+              child: Text(option.$2, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+        onChanged: widget.busy
+            ? null
+            : (value) => widget.onSucursalChanged?.call(value ?? ''),
+      ),
+    );
+  }
+
   Widget _numericFilter(String label, TextEditingController controller) =>
       SizedBox(
         width: 100,
@@ -332,13 +384,43 @@ class _TraspasoArticuloFiltrosBarState
       double.tryParse(text.trim().replaceAll(',', '.'));
 
   Future<void> _loadDepas() async {
+    if (!mounted) return;
     setState(() {
       _loadingCatalogs = true;
       _error = null;
     });
     try {
-      final items = await JrqApi(ref.read(dioProvider), front: 'DAT_JAA_TRAS').fetchDepa();
-      if (mounted) setState(() => _depas = items);
+      final items = await JrqApi(
+        ref.read(dioProvider),
+        front: widget.front,
+      ).fetchDepa();
+      if (!mounted) return;
+      setState(() => _depas = items);
+      if (widget.initialDepa != null &&
+          items.any((item) => item.depa == widget.initialDepa)) {
+        final selectedDepa = widget.initialDepa!;
+        if (!mounted) return;
+        setState(() => _depa = selectedDepa);
+        final subds = await JrqApi(
+          ref.read(dioProvider),
+          front: widget.front,
+        ).fetchSubd(depa: selectedDepa);
+        if (!mounted) return;
+        setState(() => _subds = subds);
+        if (widget.initialSubd != null &&
+            subds.any((item) => item.subd == widget.initialSubd)) {
+          final selectedSubd = widget.initialSubd!;
+          if (!mounted) return;
+          setState(() => _subd = selectedSubd);
+          final classes = await JrqApi(
+            ref.read(dioProvider),
+            front: widget.front,
+          ).fetchClas(subd: selectedSubd);
+          if (!mounted) return;
+          setState(() => _clases = classes);
+        }
+      }
+      if (widget.autoApply) await _apply();
     } catch (error) {
       if (mounted) {
         setState(
@@ -354,6 +436,7 @@ class _TraspasoArticuloFiltrosBarState
   }
 
   Future<void> _loadSubds(double? value) async {
+    if (!mounted) return;
     setState(() {
       _subd = _clas = _scla = _scla2 = null;
       _subds = const [];
@@ -363,12 +446,16 @@ class _TraspasoArticuloFiltrosBarState
     });
     if (value == null) return;
     await _loadFilter(
-      () => JrqApi(ref.read(dioProvider), front: 'DAT_JAA_TRAS').fetchSubd(depa: value),
+      () => JrqApi(
+        ref.read(dioProvider),
+        front: widget.front,
+      ).fetchSubd(depa: value),
       (items) => _subds = items,
     );
   }
 
   Future<void> _loadClasses(double? value) async {
+    if (!mounted) return;
     setState(() {
       _clas = _scla = _scla2 = null;
       _clases = const [];
@@ -377,12 +464,16 @@ class _TraspasoArticuloFiltrosBarState
     });
     if (value == null) return;
     await _loadFilter(
-      () => JrqApi(ref.read(dioProvider), front: 'DAT_JAA_TRAS').fetchClas(subd: value),
+      () => JrqApi(
+        ref.read(dioProvider),
+        front: widget.front,
+      ).fetchClas(subd: value),
       (items) => _clases = items,
     );
   }
 
   Future<void> _loadSclas(double? value) async {
+    if (!mounted) return;
     setState(() {
       _scla = _scla2 = null;
       _sclas = const [];
@@ -390,19 +481,26 @@ class _TraspasoArticuloFiltrosBarState
     });
     if (value == null) return;
     await _loadFilter(
-      () => JrqApi(ref.read(dioProvider), front: 'DAT_JAA_TRAS').fetchScla(clas: value),
+      () => JrqApi(
+        ref.read(dioProvider),
+        front: widget.front,
+      ).fetchScla(clas: value),
       (items) => _sclas = items,
     );
   }
 
   Future<void> _loadScla2(double? value) async {
+    if (!mounted) return;
     setState(() {
       _scla2 = null;
       _scla2s = const [];
     });
     if (value == null) return;
     await _loadFilter(
-      () => JrqApi(ref.read(dioProvider), front: 'DAT_JAA_TRAS').fetchScla2(scla: value),
+      () => JrqApi(
+        ref.read(dioProvider),
+        front: widget.front,
+      ).fetchScla2(scla: value),
       (items) => _scla2s = items,
     );
   }
@@ -411,6 +509,7 @@ class _TraspasoArticuloFiltrosBarState
     Future<List<T>> Function() request,
     void Function(List<T>) assign,
   ) async {
+    if (!mounted) return;
     setState(() {
       _loadingCatalogs = true;
       _error = null;
@@ -448,6 +547,7 @@ class _TraspasoArticuloFiltrosBarState
   );
 
   Future<void> _clear() async {
+    if (!mounted) return;
     setState(() {
       _buscarPor = 'DES';
       _buscarCtrl.clear();

@@ -77,6 +77,7 @@ class TraspasoAlmacen {
     this.fecha,
     this.documentoEntradaFuente = '',
     this.documentoSalidaFuente = '',
+    this.colaboradorRecibio = '',
     this.articulosConfirmados = true,
   });
 
@@ -92,6 +93,7 @@ class TraspasoAlmacen {
   final DateTime? fecha;
   final String documentoEntradaFuente;
   final String documentoSalidaFuente;
+  final String colaboradorRecibio;
   final bool articulosConfirmados;
 
   bool get tieneDocumentoFuente =>
@@ -112,6 +114,11 @@ class TraspasoAlmacen {
       fecha: rawDate == null ? null : DateTime.tryParse(rawDate.toString()),
       documentoEntradaFuente: _text(json['DOC_ENT'] ?? json['docEnt']),
       documentoSalidaFuente: _text(json['DOC_SAL'] ?? json['docSal']),
+      colaboradorRecibio: _text(
+        json['COLABORADOR_RECIBIO'] ??
+            json['colaboradorRecibio'] ??
+            json['COLAB'],
+      ),
       articulosConfirmados: _bool(
         json['CONF_ART'] ?? json['confArt'],
         fallback: true,
@@ -135,6 +142,8 @@ class TraspasoAlmacenArticulo {
     required this.costo,
     required this.importe,
     this.seleccionado = true,
+    this.colaboradorId = '',
+    this.colaboradorRecibio = '',
   });
 
   final int id;
@@ -151,6 +160,8 @@ class TraspasoAlmacenArticulo {
   // Importe extendido (cantidad por costo), usado para el total del documento.
   final double importe;
   final bool seleccionado;
+  final String colaboradorId;
+  final String colaboradorRecibio;
 
   factory TraspasoAlmacenArticulo.fromJson(Map<String, dynamic> json) =>
       TraspasoAlmacenArticulo(
@@ -173,6 +184,12 @@ class TraspasoAlmacenArticulo {
         seleccionado: _bool(
           json['INCLUIDO'] ?? json['incluido'],
           fallback: true,
+        ),
+        colaboradorId: _text(json['COLAB_ID'] ?? json['colaboradorId']),
+        colaboradorRecibio: _text(
+          json['COLABORADOR_RECIBIO'] ??
+              json['COLAB'] ??
+              json['colaboradorRecibio'],
         ),
       );
 }

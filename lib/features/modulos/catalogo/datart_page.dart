@@ -799,6 +799,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
           rows: [],
         );
         _ModMasivaValidationResult? validationResult;
+        List<Map<String, dynamic>>? catalogPreview;
         DatArtMassiveUploadResult? uploadResult;
         String? errorMsg;
         bool previewLoading = false;
@@ -825,6 +826,7 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
             preview = _buildAltaPreview(bytes);
             previewLoading = true;
             validationResult = null;
+            catalogPreview = null;
             uploadResult = null;
             errorMsg = null;
           });
@@ -866,13 +868,47 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
             validating = true;
             errorMsg = null;
             validationResult = null;
+            catalogPreview = null;
             uploadResult = null;
           });
-          final result = _validateModificacionMasiva(fileBytes!, fileName!);
-          setDialogState(() {
-            validationResult = result;
-            validating = false;
-          });
+          try {
+            final local = _validateModificacionMasiva(fileBytes!, fileName!);
+            if (local.available && local.errorRows > 0) {
+              setDialogState(() => validationResult = local);
+              return;
+            }
+            final rows = await ref.read(datArtCatalogApiProvider)
+                .previewModificacionMasiva(bytes: fileBytes!, filename: fileName!);
+            const messages = {
+              'INVALIDO_UK': 'Faltan SUC, ART o UPC.',
+              'NO_EXISTE': 'Artículo no existe en sucursal.',
+              'AMBIGUO': 'Existe más de una fila para SUC y ART.',
+              'DUPLICADO': 'Artículo repetido en archivo.',
+              'UPC_OCUPADO': 'UPC asignado a otro artículo en sucursal.',
+              'UPC_DUPLICADO': 'UPC propuesto para varios artículos.',
+              'UPC_PROMOCION': 'UPC actual usado en promoción activa; revisar referencia.',
+            };
+            final issues = rows.where((row) => row['estado'] != 'CANDIDATO').map((row) =>
+                _ModMasivaValidationIssue(
+                  rowNum: (row['renglon'] as num).toInt(),
+                  suc: row['suc']?.toString(), art: row['art']?.toString(),
+                  upc: row['upc']?.toString(),
+                  message: messages[row['estado']] ?? 'Conflicto de catálogo.',
+                )).toList();
+            setDialogState(() {
+              catalogPreview = rows;
+              validationResult = _ModMasivaValidationResult(
+                available: true, totalRows: rows.length,
+                validRows: rows.length - issues.length,
+                errorRows: issues.length, issues: issues,
+                message: 'Vista previa consultó catálogo. Se volverá a verificar al procesar.',
+              );
+            });
+          } on DioException catch (e) {
+            setDialogState(() => errorMsg = 'Error al validar: ${apiErrorMessage(e)}');
+          } finally {
+            setDialogState(() => validating = false);
+          }
         }
 
         Future<void> processFile(StateSetter setDialogState) async {
@@ -1039,6 +1075,8 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
                         const SizedBox(height: 6),
                         buildPreviewTable(),
                         const SizedBox(height: 12),
+                        const Text('El proceso modifica también los demás campos del archivo; las celdas vacías pueden borrar valores. STOCK se conserva.'),
+                        const SizedBox(height: 8),
                         if (validationResult != null) ...[
                           if (validationResult!.message != null) ...[
                             Text(validationResult!.message!),
@@ -1049,6 +1087,20 @@ class _DatArtPageState extends ConsumerState<DatArtPage> {
                             'Válidos: ${validationResult!.validRows} · '
                             'Errores: ${validationResult!.errorRows}',
                           ),
+                          if (catalogPreview != null) ...[
+                            const SizedBox(height: 8),
+                            Text('Cambios de UPC: ${catalogPreview!.where((r) => r['estado'] == 'CANDIDATO' && r['upcActual'] != r['upc']).length} · Desplaza para revisar todos los renglones.'),
+                            SizedBox(
+                              height: 180,
+                              child: ListView.builder(
+                                itemCount: catalogPreview!.length,
+                                itemBuilder: (context, index) {
+                                  final r = catalogPreview![index];
+                                  return Text('Renglón ${r['renglon']}: ${r['suc']} / ${r['art']} · UPC ${r['upcActual'] ?? '-'} → ${r['upc'] ?? '-'} · ${r['estado']}');
+                                },
+                              ),
+                            ),
+                          ],
                           if (validationResult!.issues.isNotEmpty) ...[
                             const SizedBox(height: 8),
                             const Text(

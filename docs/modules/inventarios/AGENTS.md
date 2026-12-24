@@ -3,6 +3,9 @@
 ## Alcance
 - Features Flutter bajo `lib/features/modulos` relacionadas con inventarios: catalogo, inventarios, MB51/MB52, merma, transferencias y sugeridos.
 
+## Catálogo DAT_ART
+- Modificación masiva requiere previsualización de catálogo, muestra UPC anterior y propuesto por renglón, y bloquea procesar si hay conflictos. Advertir que celdas vacías de otros campos pueden borrar valores; STOCK se conserva. UPC en Excel debe ser texto. Requiere API y SQL contrato 2; SQL y API local activos en desarrollo; UAT pendiente.
+
 ## Recepción de mercancías
 - Feature: `lib/features/modulos/recepciones`; ruta `/modulos/recepciones`; código `DAT_REC`.
 - Consumir exclusivamente `/recepciones`; no actualizar `DAT_ART`, `DAT_MB51` ni estados de O.C. desde Flutter.

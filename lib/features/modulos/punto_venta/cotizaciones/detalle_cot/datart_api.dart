@@ -7,6 +7,19 @@ class DatArtApi {
 
   final Dio dio;
 
+  Future<List<DatArtModel>> fetchQuickUpc({
+    required String suc,
+    required String upc,
+  }) async {
+    final res = await dio.get(
+      '/datart/consulta/PV_CAJAS/captura-upc',
+      queryParameters: {'suc': suc.trim().toUpperCase(), 'upc': upc},
+    );
+    return (res.data as List<dynamic>)
+        .map((e) => DatArtModel.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList(growable: false);
+  }
+
   Future<List<DatArtModel>> fetchArticulos({
     required String suc,
     String? art,
@@ -50,7 +63,10 @@ class DatArtApi {
     if (page != null) query['page'] = page;
     if (limit != null) query['limit'] = limit;
     if (view != null && view.trim().isNotEmpty) query['view'] = view.trim();
-    final res = await dio.get('/datart/consulta/PV_CAJAS', queryParameters: query);
+    final res = await dio.get(
+      '/datart/consulta/PV_CAJAS',
+      queryParameters: query,
+    );
     var list = (res.data as List<dynamic>)
         .map((e) => DatArtModel.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(growable: false);
@@ -58,7 +74,10 @@ class DatArtApi {
       // Backward compatibility: algunos backends legacy aplican BLOQ<>-1 de forma
       // estricta y excluyen BLOQ=NULL; reintenta sin bloqNe y filtra localmente.
       final fallbackQuery = <String, dynamic>{...query}..remove('bloqNe');
-      final fallbackRes = await dio.get('/datart/consulta/PV_CAJAS', queryParameters: fallbackQuery);
+      final fallbackRes = await dio.get(
+        '/datart/consulta/PV_CAJAS',
+        queryParameters: fallbackQuery,
+      );
       list = (fallbackRes.data as List<dynamic>)
           .map((e) => DatArtModel.fromJson(Map<String, dynamic>.from(e as Map)))
           .where((item) {

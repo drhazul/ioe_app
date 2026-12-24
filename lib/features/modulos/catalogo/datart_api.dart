@@ -171,6 +171,23 @@ class DatArtApi {
     await dio.delete('/datart/$suc/$art/$upc');
   }
 
+  Future<List<Map<String, dynamic>>> previewModificacionMasiva({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    final res = await dio.post(
+      '/datart/massive-preview',
+      data: form,
+      options: Options(contentType: 'multipart/form-data'),
+    );
+    return (res.data['rows'] as List<dynamic>)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
   Future<DatArtMassiveUploadResult> uploadModificacionMasiva({
     required List<int> bytes,
     required String filename,

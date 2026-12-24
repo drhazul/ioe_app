@@ -41,8 +41,17 @@ class ColaboradoresTallerApi {
   ColaboradoresTallerApi(this.dio);
   final Dio dio;
 
-  Future<ColaboradoresTallerResultado> listar() async {
-    final response = await dio.get('/ordenes-trabajo/taller-colaboradores');
+  Future<ColaboradoresTallerResultado> listar({
+    String? frontCode,
+    String? sucursal,
+  }) async {
+    final response = await dio.get(
+      '/ordenes-trabajo/taller-colaboradores',
+      queryParameters: {
+        if ((frontCode ?? '').trim().isNotEmpty) 'front': frontCode,
+        if ((sucursal ?? '').trim().isNotEmpty) 'suc': sucursal!.trim(),
+      },
+    );
     final data = Map<String, dynamic>.from(response.data as Map);
     final items = (data['items'] as List? ?? const [])
         .whereType<Map>()

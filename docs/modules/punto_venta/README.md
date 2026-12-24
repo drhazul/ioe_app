@@ -241,7 +241,7 @@ Enlaces relacionados:
 - El flujo actualiza `PVTA/PVTAT` del renglón y mantiene sincronizacion local-remota de la cotizacion.
 - Cotizaciones precio manual vs promoción (2026-05-23): en la tabla de detalle se muestran leyendas neutras de sincronización (`Sincronizando ticket...` / `Sincronizando...`) para no inducir que cada guardado ejecuta reaplicación de promociones.
 - Cotizaciones ORD vs precio manual (2026-05-23): al crear/eliminar `ORD` desde el detalle, el `PVTA` manual del renglón se conserva y no vuelve automáticamente a precio de catálogo.
-- Detalle cotización UX (2026-03-10): en el bloque superior se agregó captura rápida por `UPC` (EAN13); la UI sanitiza a dígitos, toma los primeros 12 y busca coincidencia exacta por `SUC` en `DAT_ART` para insertar directo al ticket con `CTD=1` y `PVTA` del artículo.
+- Detalle cotización UX (actualizado 2026-12-23): «Digite o Escanea» busca UPC completo de 10, 11 o 18 caracteres por sucursal. Para 13 dígitos el backend descarta automáticamente el último y busca por prefijo de 12; no muestra selector ni valida el dígito verificador. La captura de 12 conserva búsqueda heredada por prefijo. API rechaza coincidencias múltiples; renglón usa `CTD=1` y `PVTA` del artículo. Sincronización fallida se informa al usuario. `DAT_ART.UPC` fue ampliada a 18 en DEV; carga masiva permanece limitada a 15.
 - Detalle cotización UX (2026-03-10): en la grilla DAT_ART el botón `Agregar` se movió al inicio del renglón.
 - Detalle cotización UX (2026-03-10): la columna `DES` en consulta DAT_ART y en detalle de ticket usa texto seleccionable con tooltip para visualizar/copiar la descripción completa.
 - Detalle cotización DAT_ART (2026-03-12; contexto CRUD actualizado Ola261): `detalle_cot` consulta artículos con `GET /datart/consulta/PV_CAJAS?suc=<SUC>&sucExact=true&bloqNe=-1`; backend aplica `SUC=@SUC` y visibilidad `BLOQ IS NULL OR BLOQ<>-1` (compatibilidad con registros legacy `BLOQ=NULL`).
@@ -389,7 +389,7 @@ Enlaces relacionados:
 - `POST /pv/devoluciones/:idfolDev/pago/finalizar`
 - `GET /pv/devoluciones/:idfolDev/print-preview`
 - Reglas UI:
-- alta por modal con `IDFOL` origen + contraseña supervisor.
+- alta por modal envía `IDFOL` origen y `authPassword` de forma separada; rol del operador logueado no determina autorización de supervisor. API valida contraseña contra cuenta activa `SUPERPV`.
 - selección de artículos editable solo en `CTDD`; no hay UI para agregar/eliminar artículos ni editar precio.
 - `Devolver TODO` asigna `CTDD=DIFD` para líneas permitidas y respeta bloqueos ORD.
 - en selección se oculta la columna `DIFD` y el botón principal cambia a `Ir Detalle devolución`.

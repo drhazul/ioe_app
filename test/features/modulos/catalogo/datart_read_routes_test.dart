@@ -14,4 +14,22 @@ void main() {
     await DatArtApi(dio).fetchArticulos();
     expect(paths, ['/datart/gestion', '/datart/consulta/DAT_JAA_MB51', '/datart']);
   });
+
+  test('previsualización envía archivo y conserva UPC como texto', () async {
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      expect(options.path, '/datart/massive-preview');
+      expect(options.method, 'POST');
+      expect(options.data, isA<FormData>());
+      handler.resolve(Response(requestOptions: options, data: {
+        'rows': [
+          {'renglon': 2, 'upcActual': '700001', 'upc': '0015100000', 'estado': 'CANDIDATO'},
+        ],
+      }));
+    }));
+    final result = await DatArtApi(dio).previewModificacionMasiva(
+      bytes: [1, 2, 3], filename: 'prueba.xlsx',
+    );
+    expect(result.single['upc'], '0015100000');
+    expect(result.single['upcActual'], '700001');
+  });
 }

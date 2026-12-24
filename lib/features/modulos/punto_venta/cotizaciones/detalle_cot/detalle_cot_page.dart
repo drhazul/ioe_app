@@ -456,18 +456,6 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     return digits.substring(0, 12);
   }
 
-  String? _extractUpcFirst12(String raw) {
-    final digits = raw.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 12) return null;
-    return digits.substring(0, 12);
-  }
-
-  String _normalizeCatalogUpc(String? raw) {
-    final digits = (raw ?? '').replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 12) return digits;
-    return digits.substring(0, 12);
-  }
-
   Future<void> _addByQuickUpc(String suc) async {
     if (_addingByQuickUpc) return;
     final normalizedSuc = suc.trim();
@@ -482,12 +470,12 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
       return;
     }
 
-    final upc12 = _extractUpcFirst12(_quickUpcCtrl.text);
-    if (upc12 == null) {
+    final capture = _quickUpcCtrl.text.trim();
+    if (capture.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Capture un código EAN13 válido (12+ dígitos).'),
+          content: Text('Capture un código de 10, 11 o al menos 12 dígitos.'),
         ),
       );
       _requestQuickUpcFocus();
@@ -498,24 +486,12 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
     try {
       final items = await ref
           .read(datArtApiProvider)
-          .fetchArticulos(
-            suc: normalizedSuc,
-            upc: upc12,
-            limit: 120,
-            view: 'lite',
-          );
-      DatArtModel? exactMatch;
-      for (final item in items) {
-        if (_normalizeCatalogUpc(item.upc) == upc12) {
-          exactMatch = item;
-          break;
-        }
-      }
-      if (exactMatch == null) {
+          .fetchQuickUpc(suc: normalizedSuc, upc: capture);
+      if (items.isEmpty) {
         await _showQuickUpcNotFoundDialog();
         return;
       }
-      await _addFromDatArt(exactMatch);
+      await _addFromDatArt(items.single);
       _quickUpcCtrl.clear();
     } catch (e) {
       if (!mounted) return;
@@ -1685,6 +1661,22 @@ class _DetalleCotPageState extends ConsumerState<DetalleCotPage> {
       await _markPendiente();
     }
     await _syncItem(item);
+    if (mounted &&
+        ref
+            .read(cotizacionLocalProvider(widget.idfol))
+            .items
+            .any(
+              (entry) =>
+                  entry.id == item.id && entry.syncStatus == SyncStatus.error,
+            )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Artículo agregado localmente; no se pudo sincronizar con el servidor.',
+          ),
+        ),
+      );
+    }
     _requestQuickUpcFocus();
   }
 
@@ -2222,7 +2214,7 @@ class _QuickUpcPanel extends StatelessWidget {
                 horizontal: 8,
                 vertical: 8,
               ),
-              hintText: 'EAN13 (Enter para agregar)',
+              hintText: 'UPC (Enter para agregar)',
               suffixIcon: loading
                   ? const Padding(
                       padding: EdgeInsets.all(8),

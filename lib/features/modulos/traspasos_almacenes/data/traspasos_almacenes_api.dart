@@ -4,11 +4,15 @@ import '../../../masterdata/access/access_models.dart';
 import '../domain/traspaso_almacen_models.dart';
 
 class TraspasosAlmacenesApi {
-  TraspasosAlmacenesApi(this._dio, {required PermissionReader permissionReader})
-    : _permissionReader = permissionReader;
+  TraspasosAlmacenesApi(
+    this._dio, {
+    required PermissionReader permissionReader,
+    this.frontCode = 'DAT_JAA_TRAS',
+  }) : _permissionReader = permissionReader;
 
   final Dio _dio;
   final PermissionReader _permissionReader;
+  final String frontCode;
 
   Future<void> _require(
     bool Function(EffectiveFrontCrudPermission) allowed,
@@ -78,7 +82,12 @@ class TraspasosAlmacenesApi {
     String? sucursal,
   }) async {
     await _requireRead();
-    final query = <String, dynamic>{'tipo': tipo, 'page': page, 'limit': limit};
+    final query = <String, dynamic>{
+      'tipo': tipo,
+      'page': page,
+      'limit': limit,
+      'front': frontCode,
+    };
     for (final entry in {
       'doc': doc,
       'usuario': usuario,
@@ -240,9 +249,10 @@ class TraspasosAlmacenesApi {
     Map<String, dynamic>? filters,
   }) async {
     await _requireRead();
+    final query = <String, dynamic>{'front': frontCode, ...?filters};
     final response = await _dio.get(
       '/traspasos-almacenes/${Uri.encodeComponent(document)}/articulos',
-      queryParameters: filters,
+      queryParameters: query,
     );
     final data = response.data;
     if (data is! List) return const [];

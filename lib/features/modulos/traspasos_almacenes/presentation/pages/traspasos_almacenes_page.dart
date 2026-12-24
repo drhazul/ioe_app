@@ -1228,17 +1228,23 @@ class _TraspasosAlmacenesPageState extends ConsumerState<TraspasosAlmacenesPage>
   Future<void> _releaseToWorkshop(TraspasoAlmacen document) async {
     if (!_permission.canUpdate) return;
     try {
-      const allowedReceiverIds = {'6003', '6004', '5017'};
+      final destinationBranch = document.sucursalEntrada.trim().toUpperCase();
+      if (destinationBranch.isEmpty || destinationBranch == '000') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('El traspaso no tiene sucursal destino válida.'),
+          ),
+        );
+        return;
+      }
       final result = await ColaboradoresTallerApi(
         ref.read(dioProvider),
-      ).listar();
+      ).listar(frontCode: 'DAT_JAA_TRAS', sucursal: destinationBranch);
       final collaborators = result.items
           .where((person) {
             final department = person.departamento.trim().toUpperCase();
-            final id = person.idopv.trim();
             return person.estatus.trim().toUpperCase() == 'ACTIVO' &&
-                person.suc.trim().toUpperCase() == 'DF01' &&
-                allowedReceiverIds.contains(id) &&
+                person.suc.trim().toUpperCase() == destinationBranch &&
                 (department == 'TALLER' || department == 'BISELADO');
           })
           .toList(growable: false);

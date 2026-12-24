@@ -1,5 +1,9 @@
 # Inventarios App
 
+## Modificación masiva DAT_ART (preproducción, 2026-12-22)
+
+- Validar consulta catálogo y muestra UPC actual, propuesto y conflictos de cada renglón. Bloquea procesamiento mientras existan conflictos; API vuelve a validar al aplicar. UPC debe venir como texto para conservar ceros. El archivo también modifica los demás campos incluidos, salvo STOCK. Requiere API y SQL contrato 2; SQL y API local activos en desarrollo; UAT pendiente.
+
 ## Devoluciones a proveedor DEV_PROVD (2026-08-28)
 
 - Feature `lib/features/modulos/devoluciones_proveedor`; rutas `/modulos/devoluciones-proveedor` y detalle `/:doc`.
@@ -113,6 +117,15 @@ Fechas comerciales usan adaptación compartida SQL/API/Flutter, sin falsa Z ni c
 ## CRUD y sucursales de Conteos (2026-12-18)
 
 El listado usa permiso R de `DAT_JAA_ALM`/`conteos`; formularios de control usan su pareja `datcontctrl`, y detalle usa `datdetsvr`. Carga requiere C; cambios y acciones, U; borrado, D. La UI oculta botones según estos permisos. Selector muestra UMS de `DAT_JAA_ALM`; Capturas tiene asignación independiente y la acción de resincronizar requiere U en Conteos más R en `DAT_CONT_CAPTURA`/`capturas`. Validación de permisos real la hace API.
+
+## Insumos de Taller (2026-12-23)
+
+- Home resuelve `DAT_JAO_INSUMO`, `DAT_JAO_INSUMO_MAQUILADO` y `DAT_JAO_INSUMO_BISELADO` hacia la pantalla Insumos; ruta, menú y APIs usan permisos efectivos por Front/grupo.
+- Backend principal: `traspasos-almacenes`. Insumos exige R para consulta e historial, C para la descarga que mueve existencias y registra consumo; U/D no se usan. Lecturas auxiliares `datart`, `datmb52`, `jrq` y colaboradores siguen siendo R. Escrituras del flujo de traspasos permanecen bajo `DAT_JAA_TRAS`.
+- Flutter muestra sucursales autorizadas; API valida el alcance de cada consulta y escritura. Sin asignación UMS del Front se conserva sucursal primaria válida del usuario. No codificar sucursales, personas ni IDs de colaborador.
+- Para T001, selección de receptor usa colaboradores activos de Taller/Biselado en la sucursal destino del traspaso. API revalida sucursal, departamento, estatus y permiso U/U efectivo de Traspasos.
+- Al completar destino T001, API agrega a `INSUMO_HIST` únicamente artículos incluidos de clases 30201/30202, con deduplicación DOC+IDPD. Otros almacenes no generan historial de Insumos.
+- Esquema y enlaces ya existían en IOEDESARROLLO; tres grants CRUD se insertaron transaccionalmente. Evidencia y reversa: `ioe-api/docs/modules/inventarios/INVENTARIO_BD_INSUMOS_PABLO_20261223.md`. UAT físico pendiente; no incluye publicación ni cambio productivo.
 
 
 ## Ola76 — Sugeridos y órdenes de compra
