@@ -203,6 +203,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await _openJrqImport(tester);
       expect(find.text('Seleccionar Excel'), findsOneWidget);
       expect(find.text('Previsualizar'), findsOneWidget);
       await tester.ensureVisible(find.text('Seleccionar Excel'));
@@ -342,6 +343,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openJrqImport(tester);
       await tester.ensureVisible(find.text('Seleccionar Excel'));
       await tester.tap(find.text('Seleccionar Excel'));
       await tester.pumpAndSettle();
@@ -389,10 +391,12 @@ void main() {
       await tester.tap(applyButton);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Aplicar hoja'),
-        ),
+        find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Aplicar hoja'),
+            )
+            .last,
       );
       await tester.pumpAndSettle();
 
@@ -483,6 +487,13 @@ void main() {
     expect(tester.takeException(), isNull);
     dio.close(force: true);
   });
+}
+
+Future<void> _openJrqImport(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Importar Excel'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('JRQ_DEPA · Departamento').last);
+  await tester.pumpAndSettle();
 }
 
 class _JrqPermissionRefreshApp extends ConsumerStatefulWidget {

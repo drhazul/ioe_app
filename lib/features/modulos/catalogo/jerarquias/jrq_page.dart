@@ -32,6 +32,7 @@ class JrqPage extends ConsumerStatefulWidget {
 class _JrqPageState extends ConsumerState<JrqPage> {
   late final Map<String, _JrqPanelState> _panels;
   String? _downloading;
+  final Map<int, String> _selected = {};
 
   @override
   void initState() {
@@ -61,7 +62,11 @@ class _JrqPageState extends ConsumerState<JrqPage> {
   }
 
   Future<void> _load(_JrqPanelState panel, {int? page}) async {
-    if (panel.loading) return;
+    final request = ++panel.requestId;
+    final index = jrqTables.indexOf(panel.table);
+    final ancestors = _selected.keys.where((level) => level < index).toList()
+      ..sort();
+    final level = ancestors.isEmpty ? null : ancestors.last;
     setState(() {
       panel.loading = true;
       panel.error = null;
@@ -74,15 +79,19 @@ class _JrqPageState extends ConsumerState<JrqPage> {
             page: page ?? panel.result?.page ?? 1,
             search: panel.search.text.trim(),
             parent: panel.parent.text.trim(),
+            ancestorLevel: level == null
+                ? null
+                : jrqTables[level].columns.first,
+            ancestor: level == null ? null : _selected[level],
           );
-      if (!mounted) return;
+      if (!mounted || request != panel.requestId) return;
       setState(() {
         panel.result = result;
         panel.loaded = true;
         panel.loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != panel.requestId) return;
       setState(() {
         panel.error = apiErrorMessage(
           error,
@@ -90,6 +99,27 @@ class _JrqPageState extends ConsumerState<JrqPage> {
         );
         panel.loading = false;
       });
+    }
+  }
+
+  void _selectHierarchy(_JrqPanelState panel, Map<String, dynamic> item) {
+    final index = jrqTables.indexOf(panel.table);
+    if (index == jrqTables.length - 1) return;
+    final key = _fieldText(item, panel.table.columns.first);
+    setState(() {
+      final deselect = _selected[index] == key;
+      _selected.removeWhere((level, _) => level >= index);
+      if (!deselect) _selected[index] = key;
+      for (var i = index + 1; i < jrqTables.length; i++) {
+        final child = _panels[jrqTables[i].name]!;
+        child.parent.clear();
+        child.result = null;
+        child.loaded = false;
+        child.error = null;
+      }
+    });
+    for (var i = index + 1; i < jrqTables.length; i++) {
+      _load(_panels[jrqTables[i].name]!, page: 1);
     }
   }
 
@@ -337,6 +367,19 @@ class _JrqPageState extends ConsumerState<JrqPage> {
       appBar: AppBar(
         title: const Text('Jerarquías JRQ'),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Importar Excel',
+            icon: const Icon(Icons.upload_file),
+            enabled: permission?.canRead == true,
+            onSelected: (name) => _openImport(_panels[name]!),
+            itemBuilder: (context) => [
+              for (final table in jrqTables)
+                PopupMenuItem(
+                  value: table.name,
+                  child: Text('${table.name} · ${table.label}'),
+                ),
+            ],
+          ),
           IconButton(
             onPressed: permission?.canRead == true && _downloading == null
                 ? () => _download('/jrq/exportar', 'JRQ_jerarquias.xlsx')
@@ -404,8 +447,27 @@ class _JrqPageState extends ConsumerState<JrqPage> {
             ),
           ),
         ),
-        for (final table in jrqTables)
-          _buildPanel(_panels[table.name]!, permission),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final department = _buildPanel(first, permission);
+            final others = Column(
+              children: [
+                for (final table in jrqTables.skip(1))
+                  _buildPanel(_panels[table.name]!, permission),
+              ],
+            );
+            if (constraints.maxWidth < 800) {
+              return Column(children: [department, others]);
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: constraints.maxWidth * .30, child: department),
+                Expanded(child: others),
+              ],
+            );
+          },
+        ),
       ],
     );
   }
@@ -415,6 +477,44 @@ class _JrqPageState extends ConsumerState<JrqPage> {
     EffectiveFrontCrudPermission permission,
   ) {
     final result = panel.result;
+    final isDepartment = panel.table.name == 'JRQ_DEPA';
+    final content = <Widget>[
+      _buildFilters(panel),
+      if (panel.error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: _ErrorBanner(message: panel.error!),
+        ),
+      if (panel.loading && result == null)
+        const Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (result != null)
+        _buildTable(panel, result),
+    ];
+    if (isDepartment) {
+      return Card(
+        key: PageStorageKey<String>('jrq-${panel.table.name}'),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(
+                title: Text('${panel.table.name} · ${panel.table.label}'),
+                subtitle: Text(
+                  result == null
+                      ? 'Cargando…'
+                      : '${result.total} registro(s) · página ${result.page}',
+                ),
+              ),
+              ...content,
+            ],
+          ),
+        ),
+      );
+    }
     return Card(
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
@@ -435,23 +535,7 @@ class _JrqPageState extends ConsumerState<JrqPage> {
               : '${result.total} registro(s) · página ${result.page}',
         ),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-        children: [
-          _buildFilters(panel),
-          if (panel.error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: _ErrorBanner(message: panel.error!),
-            ),
-          if (panel.loading && result == null)
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (result != null)
-            _buildTable(panel, result),
-          const Divider(height: 24),
-          _buildImport(panel, permission),
-        ],
+        children: content,
       ),
     );
   }
@@ -550,6 +634,13 @@ class _JrqPageState extends ConsumerState<JrqPage> {
               rows: [
                 for (final item in result.items)
                   DataRow(
+                    selected:
+                        _selected[jrqTables.indexOf(panel.table)] ==
+                        _fieldText(item, panel.table.columns.first),
+                    onSelectChanged:
+                        jrqTables.indexOf(panel.table) == jrqTables.length - 1
+                        ? null
+                        : (_) => _selectHierarchy(panel, item),
                     cells: [
                       for (final column in panel.table.columns)
                         DataCell(Text(_fieldText(item, column))),
@@ -603,9 +694,47 @@ class _JrqPageState extends ConsumerState<JrqPage> {
     );
   }
 
+  Future<void> _openImport(_JrqPanelState panel) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Consumer(
+        builder: (context, ref, _) {
+          final permission =
+              ref
+                  .watch(
+                    effectiveFrontCrudPermissionProvider(_jrqPermissionQuery),
+                  )
+                  .asData
+                  ?.value ??
+              const EffectiveFrontCrudPermission();
+          return StatefulBuilder(
+            builder: (context, refresh) => AlertDialog(
+              title: Text('Importar ${panel.table.name}'),
+              content: SizedBox(
+                width: 900,
+                child: SingleChildScrollView(
+                  child: _buildImport(panel, permission, () {
+                    if (dialogContext.mounted) refresh(() {});
+                  }),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cerrar'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildImport(
     _JrqPanelState panel,
     EffectiveFrontCrudPermission permission,
+    VoidCallback refresh,
   ) {
     final preview = panel.preview;
     final canRead = permission.canRead;
@@ -623,6 +752,7 @@ class _JrqPageState extends ConsumerState<JrqPage> {
           'las demás hojas y los registros ausentes quedan fuera.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        if (panel.error != null) _ErrorBanner(message: panel.error!),
         if (!canRead)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -645,7 +775,10 @@ class _JrqPageState extends ConsumerState<JrqPage> {
               OutlinedButton.icon(
                 onPressed: panel.uploading
                     ? null
-                    : () => _selectWorkbook(panel),
+                    : () async {
+                        await _selectWorkbook(panel);
+                        refresh();
+                      },
                 icon: const Icon(Icons.attach_file),
                 label: const Text('Seleccionar Excel'),
               ),
@@ -657,7 +790,12 @@ class _JrqPageState extends ConsumerState<JrqPage> {
               FilledButton.tonalIcon(
                 onPressed: panel.fileBytes == null || panel.uploading
                     ? null
-                    : () => _preview(panel),
+                    : () async {
+                        final operation = _preview(panel);
+                        refresh();
+                        await operation;
+                        refresh();
+                      },
                 icon: panel.uploading
                     ? const _SmallProgress()
                     : const Icon(Icons.preview),
@@ -672,7 +810,11 @@ class _JrqPageState extends ConsumerState<JrqPage> {
               if (preview != null && !preview.aplicado)
                 FilledButton.icon(
                   onPressed: !panel.uploading && _canApply(preview, permission)
-                      ? () => _apply(panel, permission)
+                      ? () async {
+                          final operation = _apply(panel, permission);
+                          await operation;
+                          refresh();
+                        }
                       : null,
                   icon: const Icon(Icons.publish),
                   label: const Text('Aplicar hoja'),
@@ -788,6 +930,7 @@ class _JrqPanelState {
   bool loading = false;
   bool uploading = false;
   bool loadScheduled = false;
+  int requestId = 0;
   String? error;
   JrqPageResult? result;
   Uint8List? fileBytes;

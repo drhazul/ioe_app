@@ -147,6 +147,8 @@ class JrqApi {
     int page = 1,
     String search = '',
     String? parent,
+    String? ancestorLevel,
+    String? ancestor,
   }) async {
     final query = <String, dynamic>{
       'front': front,
@@ -155,6 +157,10 @@ class JrqApi {
     };
     if (parent != null && parent.trim().isNotEmpty) {
       query['parent'] = parent.trim();
+    }
+    if (ancestorLevel != null && ancestor != null) {
+      query['ancestorLevel'] = ancestorLevel;
+      query['ancestor'] = ancestor;
     }
     final response = await _dio.get<Map<String, dynamic>>(
       '/jrq/${table.path}',

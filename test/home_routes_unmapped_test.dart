@@ -25,9 +25,15 @@ void main() {
     ),
     'DAT_JAA_VTAS': ('Ventas por Cliente', null),
     'DAT_JAO_CON': ('Consultas', null),
-    'DAT_JAO_INSUMO': ('INSUMOS DE TALLER', null),
-    'DAT_JAO_INSUMO_MAQUILADO': ('INSUMOS MAQUILADO', null),
-    'DAT_JAO_INSUMO_BISELADO': ('INSUMOS BISELADO', null),
+    'DAT_JAO_INSUMO': ('INSUMOS DE TALLER', '/modulos/taller/insumos'),
+    'DAT_JAO_INSUMO_MAQUILADO': (
+      'INSUMOS MAQUILADO',
+      '/modulos/taller/insumos-maquilado',
+    ),
+    'DAT_JAO_INSUMO_BISELADO': (
+      'INSUMOS BISELADO',
+      '/modulos/taller/insumos-biselado',
+    ),
   };
 
   for (final entry in routes.entries) {
